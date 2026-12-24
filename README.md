@@ -22,7 +22,8 @@
 </p>
 
 <p align="center">
-  <a href="https://buymeacoffee.com/saisreekar"><img src="media/sponsor.webp" width="247" alt="Sponsor this project"></a>
+  <a href="https://github.com/sponsors/msaisreekar"><img src="media/sponsor.webp" width="247" alt="Sponsor this project"></a><br>
+  or <a href="https://buymeacoffee.com/saisreekar">buy me a coffee</a>
 </p>
 
 ## Install
@@ -151,11 +152,7 @@ Ideas, bug reports and changes are welcome.
 
 ## Sponsor this project
 
-Best version is free. If it saved a design of yours, you can [buy me a coffee](https://buymeacoffee.com/saisreekar). A star helps too: that way more people find it.
-
-## Credits
-
-Music in the film: "Funky Martian" by Michael Ramir C., from [Mixkit](https://mixkit.co). Sound effects: [Pixabay](https://pixabay.com), and a few made for this film.
+Best version is free. If it saved a design of yours, you can [sponsor it on GitHub](https://github.com/sponsors/msaisreekar) or [buy me a coffee](https://buymeacoffee.com/saisreekar). A star helps too: that way more people find it.
 
 ## License
 
