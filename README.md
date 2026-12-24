@@ -105,3 +105,7 @@ More about every part, and the limits, is in [the guide](docs/GUIDE.md).
 ## Credits
 
 Music in the film: "Funky Martian" by Michael Ramir C., from [Mixkit](https://mixkit.co). Sound effects: [Pixabay](https://pixabay.com), and a few made for this film.
+
+## License
+
+[MIT](LICENSE): use it, change it and share it, as long as the copyright line and the license text stay with it. The music and the Pixabay sounds in the film are not covered by this. They keep the licenses of Mixkit and Pixabay.
