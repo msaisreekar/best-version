@@ -1,0 +1,13 @@
+{
+  "name": "best-version",
+  "description": "Compare website versions live and mix their sections",
+  "owner": { "name": "Malyala Sai Sreekar" },
+  "plugins": [
+    {
+      "name": "best-version",
+      "source": "./plugin",
+      "description": "Try a new design without losing the old one. Flip between website versions live and mix their sections by number.",
+      "category": "design"
+    }
+  ]
+}

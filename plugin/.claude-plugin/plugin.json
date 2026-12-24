@@ -1,0 +1,10 @@
+{
+  "name": "best-version",
+  "displayName": "Best version",
+  "version": "0.1.0",
+  "description": "Try a new design without losing the old one. Keeps every version of your website, lets you flip between them live, and mixes numbered sections (1.2, 2.3, 3.4) into the best one.",
+  "author": { "name": "Malyala Sai Sreekar" },
+  "homepage": "https://github.com/msaisreekar/best-version",
+  "repository": "https://github.com/msaisreekar/best-version",
+  "keywords": ["website", "design", "versions", "compare", "nextjs", "html"]
+}

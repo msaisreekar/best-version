@@ -1,0 +1,105 @@
+// Runs before every prompt and every file edit. It never blocks a prompt, and it says nothing outside a website project.
+//  - Before a prompt: tells Claude that a version can be offered, or which version is being worked on.
+//  - Before an edit: while versions exist, keeps edits out of the site itself and out of the versions that are done.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runningServer } from './lib/client.mjs';
+import { findSite, isPrivate, isStarterPage } from './lib/site.mjs';
+import { DIR, home, label, readJson, readState, splitMark, versionDir } from './lib/state.mjs';
+
+const bv = `node "${path.join(path.dirname(fileURLToPath(import.meta.url)), 'bv.mjs')}"`;
+
+// ---------- does this sound like a change to how the site looks? ----------
+
+const PARTS = 'hero|header|footer|nav(?:bar|igation)?|menu|sidebar|sections?|landing|home ?page|pages?|web ?site|site|web ?page|layout|design|styles?|styling|theme|look|vibe|ui|typography|fonts?|colou?rs?|palette|gradients?|backgrounds?|animations?|motion|cards?|pricing|testimonials?|cta|banner|components?|buttons?|images?|gallery|slider|carousel';
+const CHANGES = 'redo|rework|rebuild|remake|recreate|refresh|moderni[sz]e|change|replace|swap|try|create|add|make|build|give|improve|update|switch|turn|convert|design|style|use|want|need|another|different|new|other|alternative|instead';
+const STRONG = new RegExp(`\\bre-?(?:design|style|vamp|imagine)|\\bmake-?over\\b|\\boverhaul\\b|\\b(?:new|another|different|other|second|third|alternative|alternate|fresh)\\s+(?:\\w+\\s+){0,2}(?:version|look|style|design|theme|layout|hero|header|footer|variant|variation|option|direction|concept)\\b|\\bversions?\\b|\\blooks?\\s+(?:more|less|better|boring|generic|bland|dated)|\\bmore\\s+(?:modern|minimal|bold|premium|playful|elegant|clean|colou?rful|professional|fun)|\\bdark\\s+(?:mode|theme)`, 'i');
+const LOOSE = new RegExp(`(?=[\\s\\S]*\\b(?:${CHANGES})\\b)(?=[\\s\\S]*\\b(?:${PARTS})\\b)`, 'i');
+const SMALL = /\b(?:typos?|misspell\w*|spelling|bugs?|errors?|broken|crash\w*|not working|doesn'?t work|fix\w*|lint\w*|tests?|deploy\w*|commit|push|merge|pull request|explain|what is|what does|how does|why)\b/i;
+
+export const soundsLikeDesign = (prompt) => STRONG.test(prompt) || (LOOSE.test(prompt) && !SMALL.test(prompt));
+
+// A folder can hold an HTML file without being a website: a report, a test page, documentation.
+function isLikely(site, cwd) {
+  if (site.general || (site.type === 'static' && !site.sure)) return false;
+  const below = path.relative(cwd, site.root);
+  return !below || below.startsWith('..') || site.type === 'next' || /^(site|website|web|www|public|front-?end|client|landing|app)$/i.test(path.basename(site.root));
+}
+
+// ---------- before a prompt ----------
+
+async function onPrompt({ prompt = '', cwd = process.cwd() }) {
+  if (/^\s*\//.test(prompt)) return null; // a command says for itself what it wants
+  const site = findSite(cwd);
+  if (!site || site.choices || site.type === 'other' || (!site.state && !isLikely(site, cwd))) return null;
+  const { root } = site;
+  if (!site.state) {
+    if (readJson(path.join(home(root), 'settings.json'))?.ask === false || !soundsLikeDesign(prompt) || isStarterPage(site)) return null;
+    return [
+      `Best version plugin: ${root} already has a finished website and no saved versions of it.`,
+      'The user installed this plugin to be offered a choice before the design of a finished site changes: make the change as a new version (v2) next to the current design, or change the current design itself.',
+      'The skill best-version:new covers this choice and everything after it. It comes before any design skill and before the first edit; a design skill can then be used inside the new version.',
+      'It is meant for changes to the look, layout, sections or pages. Typos, text corrections and bug fixes are done without it.',
+    ].join(' ');
+  }
+  const { state } = site;
+  const server = await runningServer(root).catch(() => null);
+  const picks = Object.entries(readJson(path.join(home(root), 'picks.json'), {})).flatMap(([mark, id]) => {
+    const { page, slot } = splitMark(mark);
+    const n = state.sections[page]?.[slot];
+    return n ? [label(page, id, n)] : [];
+  });
+  return [
+    `Best version plugin: this website has versions: ${state.versions.map((v) => v.id + (v.name ? ` "${v.name}"` : '')).join(', ')}.`,
+    state.unlocked ? 'All versions are unlocked for editing.' : `The current one is ${state.current}. Its files are in ${versionDir(root, state.current)}, and that is where changes go. The site's own files and the other versions are locked until the user chooses.`,
+    server ? `They are shown live at http://localhost:${server.port}/.` : 'The switcher that shows them is not running (skill best-version:open).',
+    'Sections carry data-bv marks, which have to stay on them.',
+    `Skills: best-version:new when another design change is asked for (it asks: new version, or change ${state.current}?), best-version:mix when numbers like 1.2 or 2.3 or sections from several versions are named, best-version:choose when the user settles on a version.`,
+    picks.length ? `Picked by the user in the switcher: ${picks.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+// ---------- before an edit ----------
+
+function onEdit({ tool_input: input = {}, cwd = process.cwd() }) {
+  const target = input.file_path ?? input.notebook_path;
+  if (!target) return null;
+  const file = path.resolve(cwd, target);
+  let root = null;
+  for (let d = path.dirname(file); ; d = path.dirname(d)) {
+    if (path.basename(d) !== DIR && fs.existsSync(path.join(d, DIR, 'state.json'))) { root = d; break; }
+    if (d === path.dirname(d)) return null;
+  }
+  const state = readState(root);
+  if (!state || state.unlocked) return null;
+  const parts = path.relative(root, file).split(path.sep);
+  const inside = parts[0] === DIR;
+  if (inside && (!/^v\d+$/.test(parts[1] ?? '') || parts[1] === state.current)) return null;
+  if (!inside && (parts.some((p) => p.startsWith('.') || isPrivate(p)) || (parts.length === 1 && /\.(md|log)$/i.test(parts[0])))) return null;
+  const right = path.join(versionDir(root, state.current), ...(inside ? parts.slice(2) : parts));
+  return [
+    inside ? `${parts[1]} is not the version being worked on, so it stays as it is.` : 'This website has versions, so its own files stay as they are until the user chooses one.',
+    `The current version is ${state.current}. Edit this file instead: ${right}`,
+    `If the user wants ${inside ? parts[1] : 'another version'} changed: ${bv} use ${inside ? parts[1] : 'v1'} --dir "${root}". For a fix that every version needs, "use all" unlocks everything; make the same fix in each version, then lock again with "use ${state.current}".`,
+  ].join('\n');
+}
+
+// ---------- run ----------
+
+async function main() {
+  let text = '';
+  for await (const chunk of process.stdin) text += chunk;
+  const event = JSON.parse(text);
+  const name = event.hook_event_name;
+  if (name === 'UserPromptSubmit') {
+    const note = await onPrompt(event);
+    if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: note } }));
+  } else if (name === 'PreToolUse') {
+    const reason = onEdit(event);
+    if (reason) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: name, permissionDecision: 'deny', permissionDecisionReason: reason } }));
+  }
+}
+
+// A problem in here must never get in the way of the user's work.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(() => {}).finally(() => { process.exitCode = 0; });

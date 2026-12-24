@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Best version</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%2317171a'/%3E%3Crect x='3' y='4' width='4' height='8' rx='1' fill='%23fff'/%3E%3Crect x='9' y='4' width='4' height='8' rx='1' fill='%23ff5a1f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/__bv/shell.css">
+</head>
+<body>
+  <main id="stage" aria-label="Website"></main>
+
+  <aside id="panel" aria-label="Mix sections" hidden>
+    <div class="scroll">
+      <h2 id="panel-title">Mix sections</h2>
+      <p class="hint">Pick a number for each section, here or on the page.</p>
+      <table id="grid"></table>
+      <p id="others" class="hint" hidden></p>
+    </div>
+    <div class="foot">
+      <p id="open" class="hint"></p>
+      <p id="sentence" hidden></p>
+      <div class="row">
+        <button id="copy" class="main" disabled>Copy for Claude</button>
+        <button id="clear" disabled>Clear</button>
+      </div>
+      <p id="copied" role="status"></p>
+    </div>
+  </aside>
+
+  <nav id="bar" aria-label="Versions">
+    <div id="tabs" role="tablist" aria-label="Versions"></div>
+    <div id="tools">
+      <button id="all" aria-pressed="false" title="Show all versions next to each other (0)">See all</button>
+      <button id="mix" aria-pressed="false" title="Show the section numbers and pick from every version">Mix</button>
+      <label id="size"><span>Width</span>
+        <select id="width">
+          <option value="fit">Fit</option>
+          <option value="desktop">Desktop</option>
+          <option value="tablet">Tablet</option>
+          <option value="phone">Phone</option>
+        </select>
+      </label>
+      <button id="help" aria-expanded="false" aria-controls="tips" title="What you can do">?</button>
+    </div>
+  </nav>
+
+  <div id="tips" hidden>
+    <h2>On this page</h2>
+    <dl>
+      <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Switch version. You stay at the same place on the same page.</dd></div>
+      <div><dt><kbd>0</kbd></dt><dd>See all versions next to each other.</dd></div>
+    </dl>
+    <h2>In your chat with Claude</h2>
+    <dl>
+      <div><dt>“make another version”</dt><dd>Adds a new one. The others stay as they are.</dd></div>
+      <div><dt id="tip-mix">“I want 1.2, 2.3 and 2.4”</dt><dd>Builds a new version from these sections.</dd></div>
+      <div><dt id="tip-choose">“choose v2”</dt><dd>Makes it your real website and removes this bar.</dd></div>
+    </dl>
+  </div>
+
+  <div id="over" role="alert" hidden><p></p></div>
+  <script type="module" src="/__bv/shell.js"></script>
+</body>
+</html>
