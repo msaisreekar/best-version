@@ -1,0 +1,4 @@
+interface:
+  display_name: "Best version: show versions"
+  short_description: "Flip between the versions of your website, live"
+  default_prompt: "Use $best-version:open to show me the versions of my website."

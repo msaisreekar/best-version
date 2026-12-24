@@ -18,6 +18,7 @@ const run = (...args) => { const r = spawnSync(process.execPath, [path.join(scri
 const ok = (...args) => { const r = run(...args); assert.equal(r.code, 0, r.out); return r.out; };
 const hook = (event) => { const r = spawnSync(process.execPath, [path.join(scripts, 'hook.mjs')], { cwd: site, encoding: 'utf8', input: JSON.stringify({ cwd: site, ...event }) }); assert.equal(r.status, 0); return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null; };
 const edit = (p) => hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: at(p) } })?.permissionDecision ?? 'free';
+const patch = (...lines) => hook({ hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { command: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') } }); // how Codex edits
 const prompt = (text) => hook({ hook_event_name: 'UserPromptSubmit', prompt: text })?.additionalContext ?? '';
 const git = (...args) => spawnSync('git', ['-C', site, ...args], { encoding: 'utf8' }).stdout;
 
@@ -73,6 +74,18 @@ test('edits are kept to the current version', () => {
   ok('use', 'v2');
   assert.equal(edit('.best-version/v1/index.html'), 'deny');
   assert.match(prompt('hello'), /current one is v2/);
+});
+
+test('patches from Codex are kept to the current version too', () => {
+  assert.equal(patch('*** Update File: .best-version/v2/index.html', '@@', '-a', '+b'), null);
+  assert.equal(patch(`*** Update File: ${at('.best-version/v2/index.html')}`, '@@', '-a', '+b'), null);
+  assert.equal(patch('*** Add File: notes.md', '+*** Update File: index.html'), null); // a line of the content, not a file
+  for (const line of ['*** Update File: index.html', `*** Update File: ${at('index.html')}`, '*** Add File: new.html', '*** Delete File: about.html', '*** Update File: .best-version/v1/index.html']) {
+    assert.equal(patch(line)?.permissionDecision, 'deny', line);
+  }
+  const several = patch('*** Update File: .best-version/v2/index.html', '@@', '-a', '+b', '*** Update File: index.html', '*** Move to: blog/two.html', '@@', '-a', '+b').permissionDecisionReason;
+  assert.match(several, /Edit these files instead:/);
+  for (const f of ['index.html', 'blog/two.html']) assert.ok(several.includes(at('.best-version/v2', f)), several);
 });
 
 test('choosing the original changes nothing at all', () => {

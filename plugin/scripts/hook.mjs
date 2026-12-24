@@ -1,5 +1,6 @@
-// Runs before every prompt and every file edit. It never blocks a prompt, and it says nothing outside a website project.
-//  - Before a prompt: tells Claude that a version can be offered, or which version is being worked on.
+// Runs before every prompt and every file edit, in Claude Code and in Codex. It never blocks a prompt, and it says nothing
+// outside a website project.
+//  - Before a prompt: tells the assistant that a version can be offered, or which version is being worked on.
 //  - Before an edit: while versions exist, keeps edits out of the site itself and out of the versions that are done.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { findSite, isPrivate, isStarterPage } from './lib/site.mjs';
 import { DIR, home, label, readJson, readState, splitMark, versionDir } from './lib/state.mjs';
 
 const bv = `node "${path.join(path.dirname(fileURLToPath(import.meta.url)), 'bv.mjs')}"`;
+const inCodex = process.argv[2] === 'codex'; // hooks/codex.json says so
 
 // ---------- does this sound like a change to how the site looks? ----------
 
@@ -30,7 +32,7 @@ function isLikely(site, cwd) {
 // ---------- before a prompt ----------
 
 async function onPrompt({ prompt = '', cwd = process.cwd() }) {
-  if (/^\s*\//.test(prompt)) return null; // a command says for itself what it wants
+  if (/^\s*(\/|\[?\$best-version\b)/.test(prompt)) return null; // a command says for itself what it wants
   const site = findSite(cwd);
   if (!site || site.choices || site.type === 'other' || (!site.state && !isLikely(site, cwd))) return null;
   const { root } = site;
@@ -41,7 +43,9 @@ async function onPrompt({ prompt = '', cwd = process.cwd() }) {
       'The user installed this plugin to be offered a choice before the design of a finished site changes: make the change as a new version (v2) next to the current design, or change the current design itself.',
       'The skill best-version:new covers this choice and everything after it. It comes before any design skill and before the first edit; a design skill can then be used inside the new version.',
       'It is meant for changes to the look, layout, sections or pages. Typos, text corrections and bug fixes are done without it.',
-    ].join(' ');
+      // Codex is told to go on without questions unless an answer is required. This one is.
+      inCodex ? 'The choice is the user\'s, and their answer is required before any file is edited. If they did not say which one they want, ask with one plain-text question and end your turn there, for example: "Should I make this a new version (v2) and keep your current design as v1, or change the current design itself?"' : '',
+    ].filter(Boolean).join(' ');
   }
   const { state } = site;
   const server = await runningServer(root).catch(() => null);
@@ -55,17 +59,31 @@ async function onPrompt({ prompt = '', cwd = process.cwd() }) {
     state.unlocked ? 'All versions are unlocked for editing.' : `The current one is ${state.current}. Its files are in ${versionDir(root, state.current)}, and that is where changes go. The site's own files and the other versions are locked until the user chooses.`,
     server ? `They are shown live at http://localhost:${server.port}/.` : 'The switcher that shows them is not running (skill best-version:open).',
     'Sections carry data-bv marks, which have to stay on them.',
-    `Skills: best-version:new when another design change is asked for (it asks: new version, or change ${state.current}?), best-version:mix when numbers like 1.2 or 2.3 or sections from several versions are named, best-version:choose when the user settles on a version.`,
+    `Skills: best-version:new when another design change is asked for (it asks: new version, or change ${state.current}?${inCodex ? ' Their answer is required before you edit' : ''}), best-version:mix when numbers like 1.2 or 2.3 or sections from several versions are named, best-version:choose when the user settles on a version.`,
     picks.length ? `Picked by the user in the switcher: ${picks.join(', ')}.` : '',
   ].filter(Boolean).join(' ');
 }
 
 // ---------- before an edit ----------
 
-function onEdit({ tool_input: input = {}, cwd = process.cwd() }) {
-  const target = input.file_path ?? input.notebook_path;
-  if (!target) return null;
-  const file = path.resolve(cwd, target);
+// Claude Code names the file it edits. Codex hands over a patch, which can touch several files.
+function targets({ file_path: file, notebook_path: notebook, command }) {
+  if (file ?? notebook) return [file ?? notebook];
+  return typeof command === 'string' ? [...command.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]) : [];
+}
+
+function onEdit({ tool_input: input, cwd = process.cwd() }) {
+  const locked = targets(input ?? {}).map((target) => whyLocked(path.resolve(cwd, target))).filter(Boolean);
+  if (!locked.length) return null;
+  const { root, current, id } = locked[0];
+  return [
+    ...new Set(locked.map((l) => l.why)),
+    `The current version is ${current}. Edit ${locked.length > 1 ? 'these files' : 'this file'} instead:${locked.length > 1 ? '\n' : ' '}${[...new Set(locked.map((l) => l.right))].join('\n')}`,
+    `If the user wants ${id ?? 'another version'} changed: ${bv} use ${id ?? 'v1'} --dir "${root}". For a fix that every version needs, "use all" unlocks everything; make the same fix in each version, then lock again with "use ${current}".`,
+  ].join('\n');
+}
+
+function whyLocked(file) {
   let root = null;
   for (let d = path.dirname(file); ; d = path.dirname(d)) {
     if (path.basename(d) !== DIR && fs.existsSync(path.join(d, DIR, 'state.json'))) { root = d; break; }
@@ -77,12 +95,11 @@ function onEdit({ tool_input: input = {}, cwd = process.cwd() }) {
   const inside = parts[0] === DIR;
   if (inside && (!/^v\d+$/.test(parts[1] ?? '') || parts[1] === state.current)) return null;
   if (!inside && (parts.some((p) => p.startsWith('.') || isPrivate(p)) || (parts.length === 1 && /\.(md|log)$/i.test(parts[0])))) return null;
-  const right = path.join(versionDir(root, state.current), ...(inside ? parts.slice(2) : parts));
-  return [
-    inside ? `${parts[1]} is not the version being worked on, so it stays as it is.` : 'This website has versions, so its own files stay as they are until the user chooses one.',
-    `The current version is ${state.current}. Edit this file instead: ${right}`,
-    `If the user wants ${inside ? parts[1] : 'another version'} changed: ${bv} use ${inside ? parts[1] : 'v1'} --dir "${root}". For a fix that every version needs, "use all" unlocks everything; make the same fix in each version, then lock again with "use ${state.current}".`,
-  ].join('\n');
+  return {
+    root, current: state.current, id: inside ? parts[1] : null,
+    why: inside ? `${parts[1]} is not the version being worked on, so it stays as it is.` : 'This website has versions, so its own files stay as they are until the user chooses one.',
+    right: path.join(versionDir(root, state.current), ...(inside ? parts.slice(2) : parts)),
+  };
 }
 
 // ---------- run ----------

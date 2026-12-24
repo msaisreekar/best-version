@@ -8,7 +8,7 @@ import { strip } from './marks.mjs';
 import { DIR, readJson, readState } from './state.mjs';
 
 // One list for both copying and choosing, so files that tools generate inside a copy can never reach the real site.
-const NEVER = new Set(['.git', 'node_modules', DIR, '.DS_Store', '.vercel', '.netlify', '.claude', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']);
+const NEVER = new Set(['.git', 'node_modules', DIR, '.DS_Store', '.vercel', '.netlify', '.claude', 'CLAUDE.md', 'CLAUDE.local.md', '.codex', '.agents', 'AGENTS.md']);
 const NEVER_NEXT = new Set(['.next', '.turbo', 'next-env.d.ts']);
 const BUILD_OUTPUT = new Set(['out', 'build', 'dist', 'coverage']); // Next.js only, top level only
 const OTHER_TOOLS = {
@@ -23,7 +23,7 @@ const exists = (p) => fs.existsSync(p);
 const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 
 // A plugin can bring pages of its own, as this one does for the version bar. They are not the user's website.
-const plugin = (dir) => readJson(path.join(dir, '.claude-plugin', 'plugin.json'));
+const plugin = (dir) => readJson(path.join(dir, '.claude-plugin', 'plugin.json')) ?? readJson(path.join(dir, '.codex-plugin', 'plugin.json'));
 const isThisPlugin = (dir) => plugin(dir)?.name === 'best-version';
 
 // ---------- finding the site ----------
@@ -234,16 +234,23 @@ export function listPages(dir, site) {
 // ---------- git ----------
 
 // Keeps the copies out of git without touching any of the user's files. An ignore file inside the folder would be
-// simpler, but Tailwind reads those too and would then produce no styles for the copies.
+// simpler, but Tailwind reads those too and would then produce no styles for the copies. Returns false when it is not
+// allowed to: the sandbox of Codex protects the .git folder.
 export function hideFromGit(root) {
   const r = spawnSync('git', ['-C', root, 'rev-parse', '--git-path', 'info/exclude'], { encoding: 'utf8' });
-  if (r.status !== 0) return;
+  if (r.status !== 0) return true;
   const file = path.resolve(root, r.stdout.trim());
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch { /* not there yet */ }
-  if (text.split('\n').includes(`${DIR}/`)) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${DIR}/\n`);
+  if (text.split('\n').includes(`${DIR}/`)) return true;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${DIR}/\n`);
+  } catch (e) {
+    if (['EPERM', 'EACCES', 'EROFS'].includes(e.code)) return false;
+    throw e;
+  }
+  return true;
 }
 
 // Paths that climb out of the site folder point somewhere else from inside a copy, which sits two folders deeper.

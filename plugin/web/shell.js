@@ -19,6 +19,7 @@ let returning = { id: null, until: 0 }; // the version that Back moved. For a mo
 let picks = {}; // mark -> version id
 
 const ids = () => state.versions.map((v) => v.id);
+const who = () => state?.assistant ?? 'Claude'; // the assistant that opened this page
 const post = (name, body) => fetch(`/__bv/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 const tell = (id, bv, data) => { const f = frames.get(id); f?.frame.contentWindow?.postMessage({ bv, ...data }, originOf(f)); };
 const originOf = (f) => `${location.protocol}//${location.hostname}:${f.port}`;
@@ -29,7 +30,7 @@ const split = (mark) => { const at = mark.lastIndexOf('/'); return at < 0 ? ['',
 const title = (slot) => { const t = slot.replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const numberOf = (mark) => { const [page, slot] = split(mark); return state.sections[page]?.[slot]; };
 const short = (mark, id) => `${id.slice(1)}.${numberOf(mark)}`;
-const full = (mark, id) => `${split(mark)[0]} ${short(mark, id)}`.trim(); // what to say to Claude: "about 1.2"
+const full = (mark, id) => `${split(mark)[0]} ${short(mark, id)}`.trim(); // what to say in the chat: "about 1.2"
 
 // ---------- frames ----------
 
@@ -220,7 +221,7 @@ function paintPanel() {
   $('others').hidden = !elsewhere.length;
   $('others').replaceChildren('Also picked: ', ...elsewhere.map(([m, id]) => make('button', { textContent: `${full(m, id)} ${title(split(m)[1])} ×`, title: 'Remove', onclick: () => pick(m, id) })));
   const open = here.filter((m) => !picks[m]).map((m) => title(split(m)[1]));
-  $('open').textContent = !chosen.length ? 'Sections you do not pick are not guessed. Claude asks you about them.' : open.length ? `Not picked on this page: ${open.join(', ')}. Claude will ask you about ${open.length > 1 ? 'these' : 'this one'}.` : 'Every section on this page is picked.';
+  $('open').textContent = !chosen.length ? `Sections you do not pick are not guessed. ${who()} asks you about them.` : open.length ? `Not picked on this page: ${open.join(', ')}. ${who()} will ask you about ${open.length > 1 ? 'these' : 'this one'}.` : 'Every section on this page is picked.';
   $('sentence').hidden = !chosen.length;
   $('sentence').textContent = sentence();
   $('copy').disabled = $('clear').disabled = !chosen.length;
@@ -242,7 +243,7 @@ async function copy() {
     ok = document.execCommand('copy');
     area.remove();
   }
-  $('copied').textContent = ok ? 'Copied. Paste it into your chat with Claude.' : 'Select the line above and copy it into your chat with Claude.';
+  $('copied').textContent = ok ? `Copied. Paste it into your chat with ${who()}.` : `Select the line above and copy it into your chat with ${who()}.`;
 }
 
 // ---------- messages from the pages ----------
@@ -289,6 +290,9 @@ function send(id) { const f = frames.get(id); f.sent = (f.sent ?? 0) + 1; if (f.
 
 function onState(next) {
   if (!next) return;
+  // A version that was made a moment ago may have no address yet. It is shown as soon as it has one.
+  next.versions = next.versions.filter((v) => v.port || frames.has(v.id));
+  if (!next.versions.length) return;
   if (state && state.key !== next.key) { location.reload(); return; } // another site, or an updated plugin, at this address
   const first = !state;
   const known = new Set(frames.keys());
@@ -301,7 +305,7 @@ function onState(next) {
   for (const [id, f] of frames) if (!ids().includes(id)) { f.box.remove(); f.tag.remove(); frames.delete(id); }
   for (const v of state.versions) {
     const f = frames.get(v.id) ?? addFrame(v);
-    if (f.port !== v.port) { f.port = v.port; f.loaded = false; }
+    if (v.port && f.port !== v.port) { f.port = v.port; f.loaded = false; }
   }
   const tabs = state.versions.map((v) => frames.get(v.id).tab);
   if (tabs.some((t, i) => $('tabs').children[i] !== t) || $('tabs').children.length !== tabs.length) $('tabs').replaceChildren(...tabs);
@@ -309,6 +313,7 @@ function onState(next) {
   if (first) { active = ids().includes(state.current) ? state.current : ids()[0]; leader = active; fromHash(); }
   else if (added.length) { active = added.at(-1); leader = active; frames.get(active).tab.scrollIntoView({ inline: 'nearest' }); }
   else if (!frames.has(active)) active = leader = state.current;
+  for (const e of document.querySelectorAll('.assistant')) e.textContent = who();
   layout();
   paintBar();
   if (mixing) { paintPanel(); sendLabels(); }
@@ -337,7 +342,7 @@ news.addEventListener('bye', (e) => {
   news.close();
   message(`${chosen} is now your website. You can close this tab.`);
 });
-news.addEventListener('error', () => { if (!done) lost ??= setTimeout(() => message('The version switcher is not running. Ask Claude to open the versions again.'), 3000); });
+news.addEventListener('error', () => { if (!done) lost ??= setTimeout(() => message(`The version switcher is not running. Ask ${who()} to open the versions again.`), 3000); });
 
 // ---------- controls ----------
 

@@ -10,6 +10,11 @@ allowed-tools:
 
 `bv` below stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/bv.mjs"`. Run it in the site's folder. Always write it exactly like that, with the quotes, and as a command of its own: the user's permission belongs to that text.
 
+In Codex:
+
+- The line above shows a variable instead of a path. Write the full path of the script: it is `../../scripts/bv.mjs`, seen from the folder of this file.
+- The sandbox keeps the version page from opening. Run every `bv` command with `sandbox_permissions` set to `require_escalated`, and suggest the `prefix_rule` `["node", "<full path of bv.mjs>"]`, so the user has to allow it only once. If you may not ask for that, run it without, and give the user the terminal command that it prints.
+
 1. Be sure which version is meant. "The original" is v1. If "this one" could mean two versions, ask.
 2. Run `bv choose v2`. Only what this version really changed is written to the site.
    - If it stops because a file was edited in both places, do what it prints: bring the site's own change into the version, then run it again with `--merged`. Ask the user if the two changes contradict each other.

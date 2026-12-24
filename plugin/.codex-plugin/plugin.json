@@ -1,0 +1,29 @@
+{
+  "name": "best-version",
+  "version": "0.2.0",
+  "description": "Try a new design without losing the old one. Keeps every version of your website, lets you flip between them live, and mixes numbered sections (1.2, 2.3, 3.4) into the best one.",
+  "author": { "name": "Malyala Sai Sreekar", "url": "https://github.com/msaisreekar" },
+  "homepage": "https://github.com/msaisreekar/best-version",
+  "repository": "https://github.com/msaisreekar/best-version",
+  "license": "MIT",
+  "keywords": ["website", "design", "versions", "compare", "nextjs", "html"],
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
+  "interface": {
+    "displayName": "Best version",
+    "shortDescription": "Compare, mix and choose website versions",
+    "longDescription": "Ask for a new design, and your current one stays. Flip between the versions of your website live, see them side by side, build one page from numbered sections such as 1.2, 2.3 and 3.4, and choose the best one. Works with plain HTML and Next.js.",
+    "developerName": "Malyala Sai Sreekar",
+    "category": "Creativity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://github.com/msaisreekar/best-version",
+    "defaultPrompt": [
+      "Make my website bolder, as a new version",
+      "Show me the versions side by side",
+      "I want a website with 1.2, 2.3 and 3.4"
+    ],
+    "brandColor": "#FF5A1F",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { check, combineStatic, loadsOnly, styleGaps } from './lib/combine.mjs';
-import { ensureServer, runningServer, stopServer } from './lib/client.mjs';
+import { NoPage, assistant, ensureServer, findServer, reachServer, stopServer } from './lib/client.mjs';
 import { sameLook } from './lib/compare.mjs';
 import { bringBack, compareWithSite, putLive } from './lib/finish.mjs';
 import { compareNeeds, needsOf } from './lib/imports.mjs';
@@ -32,6 +33,16 @@ const HELP = `Best version
   --dir folder                    the site's folder, when it is not the current one`;
 
 class Stop extends Error {} // something to explain, not a crash
+
+// ---------- inside a sandbox ----------
+
+// Codex runs commands in a sandbox that opens no ports and protects the .git folder, unless the user allows more.
+const outside = () => `outside the sandbox${assistant() === 'Codex' ? ' (sandbox_permissions "require_escalated")' : ''}`;
+// For when the assistant may not leave the sandbox: the user can always run it.
+const quote = (text) => (/^[\w./:=@+-]+$/.test(text) ? text : process.platform === 'win32' ? `"${text}"` : `'${text.replaceAll("'", "'\\''")}'`);
+const handOver = (args, root) => `If you may not do that, give the user this command for their own terminal: ${['node', fileURLToPath(import.meta.url), ...args, ...(root ? ['--dir', root] : [])].map(quote).join(' ')}`;
+let inGit = false;
+const hide = (root) => { if (!hideFromGit(root)) inGit = true; };
 
 const say = (...lines) => console.log(lines.flat().filter((l) => l !== null && l !== undefined).join('\n').replace(/\n{3,}/g, '\n\n'));
 
@@ -72,8 +83,13 @@ function openSite({ fresh = false } = {}) {
   if (site.type === 'other') throw new Stop(`This site is built with ${site.tool}. Best version works with plain HTML sites and Next.js for now, so nothing was changed.`);
   if (!site.state && !fresh) throw new Stop(`${site.root} has no versions yet. "new" makes the first one.`);
   if (!site.state && site.general) throw new Stop(`The website lies directly in ${site.root}, next to unrelated files. Move it into a folder of its own first, so that a copy of it is only the website.`);
-  if (site.state) hideFromGit(site.root); // git may have been set up since
-  return { ...site, root: fs.realpathSync(site.root) };
+  const root = fs.realpathSync(site.root);
+  if (site.state) {
+    hide(root); // git may have been set up since
+    const who = assistant(); // the version page names the one that was used last
+    if (who && site.state.assistant !== who) site.state = updateState(root, (s) => Object.assign(s, { assistant: who }));
+  }
+  return { ...site, root };
 }
 
 const nameOf = (state, id) => { const v = state.versions.find((x) => x.id === id); return v?.name ? `${id} "${v.name}"` : id; };
@@ -81,6 +97,17 @@ const numberOf = (state, mark) => { const { page, slot } = splitMark(mark); retu
 const labelOf = (state, id, mark) => label(splitMark(mark).page, id, numberOf(state, mark));
 const nameOfMark = (mark) => { const { page, slot } = splitMark(mark); return page ? `${title(slot)} (${page} page)` : title(slot); };
 const link = (port, hash = '') => `http://localhost:${port}/${hash && `#${hash}`}`;
+
+// For after a version was made. It is saved, so a page that cannot start is worth a note and not a failure: doing the
+// same command again would make another version.
+async function showPage(root, id) {
+  const next = `open${id ? ` ${id}` : ''}`;
+  try { return link((await ensureServer(root)).port, id); } catch (e) {
+    if (!(e instanceof NoPage)) throw e;
+    const why = e.blocked ? 'out of reach from inside this sandbox' : 'it did not start';
+    return `${why}. ${id ? `${id} is saved` : 'The versions are saved'}, so do not run this command again. Run "${next}" ${e.blocked ? `${outside()} instead. ${handOver([...next.split(' '), '--browser'], root)}` : `instead.\n${e.message}`}`;
+  }
+}
 const short = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 // ---------- versions ----------
@@ -146,11 +173,11 @@ function begin(site) {
   const dir = versionDir(root, 'v1');
   if (fs.existsSync(dir)) throw new Stop(`${home(root)} holds version folders, but the file that lists them (state.json) is missing. Move that folder away if it is not needed, then try again.`);
   fs.mkdirSync(home(root), { recursive: true });
-  hideFromGit(root);
+  hide(root);
   copySite(root, dir, root, type);
   writeJson(path.join(home(root), 'baseline.json'), hashSite(root, type));
   createState(root, {
-    schema: 1, type, home: site.home, current: 'v1', unlocked: false, last: 1, numbered: false, sections: {},
+    schema: 1, assistant: assistant() ?? 'Claude', type, home: site.home, current: 'v1', unlocked: false, last: 1, numbered: false, sections: {},
     versions: [{ id: 'v1', name: 'Original', from: null }],
   });
 }
@@ -224,7 +251,7 @@ async function newVersion() {
   }
   if (first) updateState(root, (s) => { s.numbered = true; });
   const id = fork(root, type, from, { name: short((opt.name ?? '').trim(), 40) });
-  const { port } = await ensureServer(root);
+  const page = await showPage(root, id);
   state = readState(root);
   const copy = { ...version, id, dir: versionDir(root, id) };
   const unread = version.pages.filter((p) => p.problem);
@@ -232,7 +259,7 @@ async function newVersion() {
     `${nameOf(state, id)} is ready: a copy of ${nameOf(state, from)}.`,
     `Work in:   ${copy.dir}`,
     `Untouched: the site itself${from === 'v1' ? ' and v1' : `, v1 and ${from}`}. Edits there are blocked until the user has chosen.`,
-    `Switcher:  ${link(port, id)}`,
+    `Switcher:  ${page}`,
     '', `Sections of ${id}. Keep the data-bv marks when you edit. A section you replace keeps its mark, a new kind of section gets a new one.`,
     sectionLines(state, copy, 40),
     ...(unread.length ? ['', 'Pages that could not be checked for marks:', ...unread.map((p) => `  ${p.page || 'home'} ${p.problem}`)] : []),
@@ -244,13 +271,13 @@ async function status() {
   const { root, state } = site;
   const kind = site.type === 'next' ? 'Next.js' : 'plain HTML';
   if (!state) return say(`Site: ${root} (${kind})`, 'No versions yet. "new" saves the site as v1 and makes v2 to work in.');
-  const server = await runningServer(root);
+  const { server, cutOff } = await findServer(root);
   const picked = Object.entries(readJson(path.join(home(root), 'picks.json'), {})).filter(([mark]) => numberOf(state, mark));
   return say(
     `Site: ${root} (${kind})`,
     ...state.versions.map((v) => `  ${v.id}  ${v.name || `made from ${v.from}`}${v.id === state.current ? '   <- current' : ''}`),
     state.unlocked ? 'Editing: every version is unlocked' : `Editing: ${versionDir(root, state.current)}`,
-    `Switcher: ${server ? link(server.port) : 'not running ("open" starts it)'}`,
+    `Switcher: ${server ? link(server.port) : cutOff ? `out of reach from inside this sandbox. Run "open" ${outside()}` : 'not running ("open" starts it)'}`,
     picked.length ? `Picked in the switcher: ${picked.map(([mark, id]) => labelOf(state, id, mark)).join(', ')}` : null,
   );
 }
@@ -342,7 +369,9 @@ function planLines({ state, versions, given, plan, used, clash, lost }) {
   const style = clash ? styleQuestion(used, versions, lost) : null;
   const together = used.length > 1 && !clash && !given.style ? 'Style: these versions go together, so there is no question about it.' : null;
   if (!asked.length && !style) return [...lines, together, 'Nothing left to ask.'];
-  lines.push('', 'Only the user can decide these. Ask with AskUserQuestion, at most 4 questions per call:');
+  lines.push('', assistant() === 'Codex'
+    ? 'Only the user can decide these, so nothing can be mixed before they have answered. Ask for all of them in one plain-text message that names each section with its possible answers, and end your turn there:'
+    : 'Only the user can decide these. Ask with AskUserQuestion, at most 4 questions per call:');
   if (first) lines.push(JSON.stringify(first), 'If they want to choose one by one:');
   lines.push(...asked.map((q) => JSON.stringify(q)));
   if (style) lines.push(JSON.stringify(style));
@@ -358,7 +387,7 @@ async function pick() {
 }
 
 // Next.js: what the section or page at these places needs besides its own markup. Files that are not there yet, and
-// pictures, are copied here. Code that exists with other content is left to Claude, because it depends on the style
+// pictures, are copied here. Code that exists with other content is left to the assistant, because it depends on the style
 // that was chosen.
 function bringAlong(from, places, dir, id, here, follow) {
   const needs = places.map((p) => needsOf(from.dir, p, !p.whole && holdsMore(from, p.file)));
@@ -408,7 +437,7 @@ async function mix() {
     for (const f of files) fs.rmSync(path.join(dir, f), { force: true });
     lines.push(`Page left out: ${files.join(', ')} ${files.length > 1 ? 'are' : 'is'} deleted in ${id}. Links to it have to go too.`, '');
   }
-  const { port, ports } = await ensureServer(root);
+  const page = await showPage(root, id);
   let target;
   if (state.type === 'static') {
     const log = combineStatic(byId, base, dir, wanted, plan.pagesOut);
@@ -435,7 +464,7 @@ async function mix() {
       added.set(page, from);
       lines.push(`Page added from ${from}: ${file}`, ...bringAlong(byId.get(from), pageFiles(byId.get(from), file).map((f) => ({ file: f, index: 0, alone: true, whole: true })), dir, id, [], style && style !== 'keep').map((l) => `               ${l}`), '');
     }
-    target = await scan(root, readState(root), id, ports);
+    target = await scan(root, readState(root), id, (await ensureServer(root)).ports);
     const todo = others.filter(([mark, from]) => { const { page } = splitMark(mark); return !plan.pagesOut.includes(page) && !(from && added.get(page) === from); });
     if (todo.length) lines.push('Put these sections in, from the version they belong to:');
     for (const [mark, from] of todo) {
@@ -462,7 +491,7 @@ async function mix() {
       if (loads.length) lines.push(`  ${from} loads files that ${id} does not: ${loads.join(', ')}`);
     }
   }
-  say(lines, '', `Finish the work above, then run: check ${id}`, `Switcher: ${link(port, id)}`);
+  say(lines, '', `Finish the work above, then run: check ${id}`, `Switcher: ${page}`);
 }
 
 async function checkVersion() {
@@ -516,36 +545,34 @@ async function choose() {
 async function restore() {
   const site = openSite({ fresh: true });
   if (site.state) throw new Stop('There are versions already. Choose one first.');
-  hideFromGit(site.root);
+  hide(site.root);
   const result = bringBack(site.root, words[0]);
   if (!result) throw new Stop('No packed versions found here.');
   const state = readState(site.root);
-  const { port } = await ensureServer(site.root);
+  const page = await showPage(site.root);
   return say(
     `The versions are back: ${state.versions.map((v) => nameOf(state, v.id)).join(', ')}. The site itself is unchanged and still shows ${state.current}.`,
     result.needInstall.length ? `Run npm install in: ${result.needInstall.map((v) => versionDir(site.root, v)).join(', ')}` : null,
-    `Switcher: ${link(port)}`,
+    `Switcher: ${page}`,
   );
 }
 
-function rename() {
+async function rename() {
   const { root, state } = openSite();
   const id = existing(state, words[0]);
   const name = short(words.slice(1).join(' ').trim(), 40);
   if (!name) throw new Stop(`Write the new name too: rename ${id} "Calm blue"`);
+  const server = await reachServer(root);
   updateState(root, (s) => { s.versions.find((v) => v.id === id).name = name; });
-  return refresh(root, `${id} is now called "${name}".`);
-}
-
-async function refresh(root, text) {
-  if (await runningServer(root)) await ensureServer(root);
-  say(text);
+  if (server) await ensureServer(root);
+  say(`${id} is now called "${name}".`);
 }
 
 async function remove() {
   const { root, state } = openSite();
   const id = existing(state, words[0]);
   if (id === 'v1') throw new Stop('v1 is the original and stays until a version is chosen.');
+  const server = await reachServer(root);
   updateState(root, (s) => {
     s.versions = s.versions.filter((v) => v.id !== id);
     if (s.current === id) s.current = s.versions.at(-1).id;
@@ -553,7 +580,7 @@ async function remove() {
   const picksFile = path.join(home(root), 'picks.json');
   const picks = readJson(picksFile);
   if (picks) writeJson(picksFile, Object.fromEntries(Object.entries(picks).filter(([, from]) => from !== id)));
-  if (await runningServer(root)) await ensureServer(root); // stops its dev server first
+  if (server) await ensureServer(root); // stops its dev server first
   const bin = path.join(home(root), 'deleted');
   fs.mkdirSync(bin, { recursive: true });
   fs.renameSync(versionDir(root, id), path.join(bin, id));
@@ -564,7 +591,7 @@ function ask() {
   const { root } = openSite({ fresh: true });
   if (!['on', 'off'].includes(words[0])) throw new Stop('Write "ask on" or "ask off".');
   fs.mkdirSync(home(root), { recursive: true });
-  hideFromGit(root);
+  hide(root);
   writeJson(path.join(home(root), 'settings.json'), { ...readJson(path.join(home(root), 'settings.json'), {}), ask: words[0] === 'on' });
   say(words[0] === 'on' ? 'Best version offers a new version again when a design change is asked for in this project.' : 'Best version no longer offers a new version by itself in this project. It still works when asked for.');
 }
@@ -579,7 +606,9 @@ try {
   if (opt.help || name === 'help') say(HELP);
   else if (!Object.hasOwn(COMMANDS, name)) throw new Stop(`Unknown command "${name}".\n\n${HELP}`);
   else await COMMANDS[name]();
+  if (inGit) say('', `Note: git does not ignore ${DIR} yet, because this sandbox protects the .git folder. The next command of this plugin that runs ${outside()} takes care of it.`);
 } catch (e) {
-  console.error(e instanceof Stop || e.name === 'Stop' ? e.message : e);
+  if (e instanceof NoPage && e.blocked) console.error(`This needs the version page, which is out of reach from inside this sandbox. Run the same command again ${outside()}. ${handOver(process.argv.slice(2), opt.dir ? '' : process.cwd())}`);
+  else console.error(e instanceof NoPage ? `The version page did not start.\n${e.message}` : e instanceof Stop || e.name === 'Stop' ? e.message : e);
   process.exitCode = 1;
 }

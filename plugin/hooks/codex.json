@@ -1,0 +1,30 @@
+{
+  "description": "Offers a new version before a finished website is redesigned, and keeps edits inside the version being worked on",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "statusMessage": "Best version: notices when you ask for a new design",
+            "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "statusMessage": "Best version: protects the versions you keep",
+            "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

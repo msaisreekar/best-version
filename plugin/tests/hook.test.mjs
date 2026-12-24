@@ -10,9 +10,9 @@ import { soundsLikeDesign } from '../scripts/hook.mjs';
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'best-version-hook-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'hook.mjs');
-const run = (input) => spawnSync(process.execPath, [script], { cwd: base, encoding: 'utf8', input });
-const note = (cwd, prompt = 'make the hero bolder') => {
-  const r = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd, prompt }));
+const run = (input, ...args) => spawnSync(process.execPath, [script, ...args], { cwd: base, encoding: 'utf8', input });
+const note = (cwd, prompt = 'make the hero bolder', ...args) => {
+  const r = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd, prompt }), ...args);
   assert.equal(r.status, 0);
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '';
 };
@@ -55,8 +55,16 @@ test("a plugin's own pages are not a website", () => {
   assert.match(note(folder('plugin-with-site', { '.claude-plugin/plugin.json': '{"name":"other"}', 'site/index.html': html })), /plugin-with-site[\\/]site already has/);
 });
 
+test('in Codex the note says that the answer is required', () => {
+  const site = folder('codex', { 'index.html': html });
+  assert.match(note(site, undefined, 'codex'), /answer is required before any file is edited.*one plain-text question/);
+  assert.doesNotMatch(note(site), /plain-text/); // Claude Code has a tool for questions
+  for (const call of ['$best-version:new a bolder hero', '[$best-version:new](/some/where/SKILL.md) a bolder hero']) assert.equal(note(site, call, 'codex'), '', call);
+  assert.match(note(site, 'a new hero for $20 or less', 'codex'), /best-version:new/);
+});
+
 test('a problem in the hook never stops anything', () => {
-  for (const input of ['', 'not json', '{}', '{"hook_event_name":"PreToolUse"}', '{"hook_event_name":"UserPromptSubmit","cwd":"/nowhere/at/all","prompt":"new hero"}']) {
+  for (const input of ['', 'not json', '{}', '{"hook_event_name":"PreToolUse"}', '{"hook_event_name":"PreToolUse","tool_input":null}', '{"hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":7}}', '{"hook_event_name":"UserPromptSubmit","cwd":"/nowhere/at/all","prompt":"new hero"}']) {
     const r = run(input);
     assert.equal(r.status, 0, input);
     assert.equal(r.stdout, '', input);

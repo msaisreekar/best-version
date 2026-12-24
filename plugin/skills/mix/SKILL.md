@@ -10,6 +10,12 @@ allowed-tools:
 
 `bv` below stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/bv.mjs"`. Run it in the site's folder. Always write it exactly like that, with the quotes, and as a command of its own: the user's permission belongs to that text.
 
+In Codex:
+
+- The line above shows a variable instead of a path. Write the full path of the script: it is `../../scripts/bv.mjs`, seen from the folder of this file.
+- The sandbox keeps the version page from opening. Run every `bv` command with `sandbox_permissions` set to `require_escalated`, and suggest the `prefix_rule` `["node", "<full path of bv.mjs>"]`, so the user has to allow it only once. If you may not ask for that, run it without, and give the user the terminal command that it prints.
+- There is no AskUserQuestion. The answers are still required, and only the user can give them: ask in one plain-text message and end your turn there. Do not use `request_user_input`, and do not go on with an assumption.
+
 In `2.3`, 2 is the version and 3 is the section. Sections of other pages have the page's name in front: `about 1.2`. The result is always a new version. The versions it is made from never change.
 
 ## 1. Get the numbers

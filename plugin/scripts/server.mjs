@@ -341,7 +341,7 @@ function snapshot() {
   const state = readState(root);
   if (!state) return null;
   return {
-    key: `${root} ${build}`, root, project: path.basename(root), type: state.type, home: state.home, current: state.current, sections: state.sections,
+    key: `${root} ${build}`, root, assistant: state.assistant ?? 'Claude', project: path.basename(root), type: state.type, home: state.home, current: state.current, sections: state.sections,
     versions: state.versions.map((s) => ({ ...s, port: live.get(s.id)?.port, status: live.get(s.id)?.status })),
     picks: readJson(picksFile, {}),
   };

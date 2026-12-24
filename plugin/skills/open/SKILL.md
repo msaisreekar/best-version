@@ -10,6 +10,11 @@ allowed-tools:
 
 `bv` below stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/bv.mjs"`. Run it in the site's folder. Always write it exactly like that, with the quotes, and as a command of its own: the user's permission belongs to that text.
 
+In Codex:
+
+- The line above shows a variable instead of a path. Write the full path of the script: it is `../../scripts/bv.mjs`, seen from the folder of this file.
+- The sandbox keeps the version page from opening. Run every `bv` command with `sandbox_permissions` set to `require_escalated`, and suggest the `prefix_rule` `["node", "<full path of bv.mjs>"]`, so the user has to allow it only once. If you may not ask for that, run it without, and give the user the terminal command that it prints.
+
 Run `bv open`, or `bv open v2` for one version, or `bv open --mix` to show the section numbers. It starts the page if needed and prints its address. Open that address in the browser pane if you have one. Otherwise run it again with `--browser`.
 
 | The user wants | Run |

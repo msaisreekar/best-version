@@ -1,0 +1,4 @@
+interface:
+  display_name: "Best version: new version"
+  short_description: "Try a new design as a new version, and keep the current one"
+  default_prompt: "Use $best-version:new to make my website bolder as a new version."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Best version: choose"
+  short_description: "Make one version your real website"
+  default_prompt: "Use $best-version:choose to make v2 my real website."
