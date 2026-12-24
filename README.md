@@ -1,10 +1,18 @@
-<img src="media/banner.webp" alt="Best version. Compare, mix and choose website versions in Claude Code. Beside the name, a website in the shape of an ice pop, made of sections with the numbers 1.2, 2.3, 3.4 and 3.5.">
+<img src="media/banner.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. Beside the name, a website in the shape of an ice pop, made of sections with the numbers 1.2, 2.3, 3.4 and 3.5.">
 
 <h1 align="center">Try a new design without losing the old one</h1>
 
 <p align="center">
-  You ask Claude Code to make your website bolder. It does. But was the old one better?<br>
+  You ask Claude Code or Codex to make your website bolder. It does. But was the old one better?<br>
   <b>Best version</b> is a plugin that keeps both, side by side, and lets you build one site from the best parts.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> &nbsp;|&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;|&nbsp;
+  <a href="docs/GUIDE.md">Guide</a> &nbsp;|&nbsp;
+  <a href="#contribute">Contribute</a> &nbsp;|&nbsp;
+  <a href="#sponsor-this-project">Sponsor</a>
 </p>
 
 <a href="media/best-version.mp4?raw=true"><img src="media/film-preview.webp" alt="Silent preview of the film: someone asks for a bolder website, Claude asks whether to make it a new version, the page flips between three versions, sections are picked by number, and the finished mix becomes the website."></a>
@@ -13,9 +21,17 @@
   The whole idea in 44 seconds. This preview is silent, so <a href="media/best-version.mp4?raw=true">download the film</a> (7 MB) to hear it too.
 </p>
 
+<p align="center">
+  <a href="https://github.com/sponsors/msaisreekar"><img src="media/sponsor.webp" width="247" alt="Sponsor this project"></a>
+</p>
+
 ## Install
 
-You need Claude Code and Node.js 18 or newer. Type these two lines in Claude Code, one after the other:
+It works in Claude Code and in Codex. You also need Node.js 18 or newer.
+
+### Claude Code
+
+Type these two lines in Claude Code, one after the other:
 
 ```text
 /plugin marketplace add msaisreekar/best-version
@@ -27,13 +43,27 @@ You need Claude Code and Node.js 18 or newer. Type these two lines in Claude Cod
 
 Then start a new session in your website's folder and ask for a change.
 
+### Codex
+
+Run these two lines in a terminal, one after the other:
+
+```bash
+codex plugin marketplace add msaisreekar/best-version
+```
+
+```bash
+codex plugin add best-version@best-version
+```
+
+Then start Codex in your website's folder. It asks about two new hooks: choose **Trust all and continue**, or look at them first. One notices when you ask for a new design, the other protects the versions you keep. Now ask for a change.
+
 ## How it works
 
-The ice pop shop in these pictures is made up. What you see of Claude Code and the plugin is real.
+The ice pop shop in these pictures is made up. What you see of Claude Code and the plugin is real. In Codex it works the same way, only the questions come as normal messages.
 
 ### 1. Ask for a change
 
-Say what you want in your own words. Claude asks first: make it a new version, or change the design you have?
+Say what you want in your own words. It asks first: make this a new version, or change the design you have?
 
 <img src="media/1-ask.webp" alt="Now Claude asks first. The request is: make my website bolder, with big colour. Claude's question: Make this a new version, or change your current design? The answers: New version (v2), your current design stays as v1. Or: Change the current design, the old design is not kept.">
 
@@ -51,13 +81,13 @@ Press <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, or click the tabs at the botto
 
 ### 4. Pick the parts you like
 
-Every section gets a number. In `2.3`, the 2 is the version and the 3 is the section. Click your favourites and press **Copy for Claude**, or just type "I want 1.2, 2.3, 3.4".
+Every section gets a number. In `2.3`, the 2 is the version and the 3 is the section. Click your favourites and press **Copy for Claude** (in Codex: **Copy for Codex**), or just type "I want 1.2, 2.3, 3.4".
 
 <img src="media/4-mix.webp" alt="The Mix panel beside the page. A grid lists Header, Hero, Flavours, Story and Footer for v1, v2 and v3. The numbers 1.2, 2.3 and 3.4 are picked. Below: Not picked on this page: Header, Footer. Claude will ask you about these. And a button: Copy for Claude.">
 
-### 5. Claude asks about the rest
+### 5. It asks about the rest
 
-You didn't mention the header or the footer? Claude asks which version they should come from. It never guesses.
+You didn't mention the header or the footer? It asks which version they should come from. It never guesses.
 
 <img src="media/5-it-asks.webp" alt="It asks, it never guesses. The request is: I want a website with 1.2, 2.3, 3.4. Claude's question: Which Footer section should it have? The answers: 1.5 from v1, 2.5 from v2, or 3.5 from v3.">
 
@@ -84,6 +114,8 @@ Say "choose v4" and it becomes your real website. The bar and the numbers disapp
 | "choose v3" | v3 as your website, the others packed away |
 | "bring the versions back" | All the versions again |
 
+You can also call it by name: `/best-version:new` in Claude Code, `$best-version:new` in Codex. The others are `open`, `mix` and `choose`.
+
 It only speaks up when you want to change the design of a website that already exists. Typos, bug fixes and brand new sites are left alone. For no offers at all in a project, say "stop offering versions here".
 
 ## Your website is safe
@@ -91,16 +123,35 @@ It only speaks up when you want to change the design of a website that already e
 - **Nothing changes until you choose.** Your real files stay as they are. When you choose a version, only the files it changed are written, and nothing is committed for you.
 - **It never overwrites your own edits.** If you changed the same file yourself in the meantime, it stops and tells you.
 - **It stays on your computer.** The plugin has no dependencies and sends nothing to the internet.
-- **About the message when you install.** Claude Code tells you that a hook reads every prompt you send. That is how the plugin notices a design request. It looks for words like "redesign" or "new hero", keeps nothing, and leaves Claude a short note.
+- **About the hooks.** Claude Code tells you that a hook reads every prompt you send, and Codex asks you to approve it. That is how the plugin notices a design request. It looks for words like "redesign" or "new hero", keeps nothing, and only leaves a short note for Claude or Codex. A second hook protects the versions that should not change.
 - **Versions live in `.best-version/`** inside your project. Git ignores that folder. Leave it out if you upload your site by hand.
 
 ## What it works with
 
-Websites made with **plain HTML** or **Next.js** (tested with 14 and 16). Astro, Vite, Vue and WordPress are not supported yet; there, Claude just works without versions.
+Websites made with **plain HTML** or **Next.js** (tested with 14 and 16). Astro, Vite, Vue and WordPress are not supported yet; there, everything just works without versions.
 
-It was built and tested on a Mac. The automatic tests pass on Linux and Windows too, but the version page itself has not been looked at on Windows yet.
+It was built and tested on a Mac. The automatic tests pass on Linux and Windows too, but the version page itself has not been looked at on Windows yet. In Codex it was tried in the command line, not yet in the desktop app.
 
 More about every part, and the limits, is in [the guide](docs/GUIDE.md).
+
+## Contribute
+
+Ideas, bug reports and changes are welcome.
+
+- **Something is broken or missing?** [Open an issue](https://github.com/msaisreekar/best-version/issues/new). Say what you asked for, what happened, and whether your site is plain HTML or Next.js.
+- **You want to change the code?** Fork the project, make your change, run the tests and open a pull request. There is nothing to install first:
+
+  ```bash
+  cd plugin && node --test tests/*.test.mjs
+  ```
+
+- **Not sure where to start?** This would help the most: support for Astro or Vite, and a look at the version page on Windows.
+
+[The guide](docs/GUIDE.md#for-developers) shows where everything is.
+
+## Sponsor this project
+
+Best version is free. If it saved a design of yours, you can [sponsor it on GitHub](https://github.com/sponsors/msaisreekar). A star helps too: that way more people find it.
 
 ## Credits
 
