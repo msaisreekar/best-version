@@ -22,8 +22,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sponsors/msaisreekar"><img src="media/sponsor.webp" width="247" alt="Sponsor this project"></a><br>
-  or <a href="https://buymeacoffee.com/saisreekar">buy me a coffee</a>
+  <a href="https://github.com/sponsors/msaisreekar"><img src="media/sponsor.webp" height="48" alt="Sponsor this project"></a>
+  &nbsp;
+  <a href="https://buymeacoffee.com/saisreekar"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="48" alt="Buy me a coffee"></a>
 </p>
 
 ## Install
@@ -153,6 +154,12 @@ Ideas, bug reports and changes are welcome.
 ## Sponsor this project
 
 Best version is free. If it saved a design of yours, you can [sponsor it on GitHub](https://github.com/sponsors/msaisreekar) or [buy me a coffee](https://buymeacoffee.com/saisreekar). A star helps too: that way more people find it.
+
+<p align="center">
+  <a href="https://github.com/sponsors/msaisreekar"><img src="media/sponsor.webp" height="48" alt="Sponsor this project"></a>
+  &nbsp;
+  <a href="https://buymeacoffee.com/saisreekar"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="48" alt="Buy me a coffee"></a>
+</p>
 
 ## License
 
