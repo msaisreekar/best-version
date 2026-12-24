@@ -12,7 +12,7 @@ import { byUse, decide, questionsFor, readPicks, styleQuestion } from './lib/pla
 import { markLines } from './lib/marks.mjs';
 import { addLooks, holdsMore, markStatic, marksInOrder, notShown, numberSections, onlyStyleDiffers, scan, stylesClash } from './lib/scan.mjs';
 import { checkSize, copySite, findSite, hashSite, hideFromGit, listFiles, listPages, outsideImports } from './lib/site.mjs';
-import { DIR, createState, home, label, readJson, readState, splitMark, title, updateState, versionDir, writeJson } from './lib/state.mjs';
+import { DIR, createState, home, label, readJson, readState, splitMark, title, updateState, versionDir, within, writeJson } from './lib/state.mjs';
 
 const HELP = `Best version
 
@@ -125,7 +125,7 @@ function writeMarks(site, dir, text) {
     if (!m) { problems.push(`"${entry}" is not name=file:line`); continue; }
     const [, name, where, line] = m;
     const { page } = splitMark(name);
-    const file = path.isAbsolute(where) ? path.relative(dir, where) : path.normalize(where);
+    const file = within(dir, path.resolve(dir, where));
     if (!pages.has(page)) problems.push(`${name}: there is no page called ${page}. Pages: ${[...pages].map((p) => p || 'home (no name in front)').join(', ')}`);
     else if (file.startsWith('..') || !fs.existsSync(path.join(dir, file))) problems.push(`${name}: there is no ${where}`);
     else files.set(file, [...(files.get(file) ?? []), { name, line: Number(line) }]);
@@ -444,7 +444,7 @@ async function mix() {
       if (!from) { if (here) lines.push(`  take out     ${nameOfMark(mark)}: ${here}`); continue; }
       const order = marksInOrder(byId.get(from));
       const before = order.slice(0, order.indexOf(mark)).reverse().find((m) => target.has.has(m));
-      lines.push(`  ${labelOf(state, from, mark).padEnd(12)} ${nameOfMark(mark)}: from ${(byId.get(from).places.get(mark) ?? []).map((p) => `${path.join(DIR, from, p.file)}:${p.line}`).join(', ')}`);
+      lines.push(`  ${labelOf(state, from, mark).padEnd(12)} ${nameOfMark(mark)}: from ${(byId.get(from).places.get(mark) ?? []).map((p) => `${path.posix.join(DIR, from, p.file)}:${p.line}`).join(', ')}`);
       lines.push(`               ${here ? `replaces ${here}` : `new here${before ? `, goes after ${nameOfMark(before)}` : ', goes first'}`}`);
       lines.push(...bringAlong(byId.get(from), byId.get(from).places.get(mark) ?? [], dir, id, there, style && style !== 'keep').map((l) => `               ${l}`));
     }
@@ -507,7 +507,7 @@ async function choose() {
     ...plan.write.map((f) => `  ${plan.isNew.has(f) ? 'added  ' : 'changed'} ${f}`), ...plan.remove.map((f) => `  removed ${f}`),
     ...plan.secrets.map((f) => `  kept    ${f} as it was. ${id} had another one, which is packed with the versions. Tell the user if the site needs something from it`),
     'The version bar, the number labels and the copies are gone.',
-    `All versions are packed in ${path.relative(root, archive)}. "restore" brings them back.`,
+    `All versions are packed in ${within(root, archive)}. "restore" brings them back.`,
     marksLeft.length ? `Section marks are still in: ${marksLeft.join(', ')}. Remove every data-bv="..." there.` : null,
     packages ? 'package.json changed. Run the install command (npm install) in the site folder.' : null,
   );
@@ -557,7 +557,7 @@ async function remove() {
   const bin = path.join(home(root), 'deleted');
   fs.mkdirSync(bin, { recursive: true });
   fs.renameSync(versionDir(root, id), path.join(bin, id));
-  say(`${id} is gone from the switcher. Its files are in ${path.join(DIR, 'deleted', id)} until a version is chosen. Its number is not used again.`);
+  say(`${id} is gone from the switcher. Its files are in ${path.posix.join(DIR, 'deleted', id)} until a version is chosen. Its number is not used again.`);
 }
 
 function ask() {

@@ -51,8 +51,8 @@ test("a plugin's own pages are not a website", () => {
   const tools = folder('tools', { 'best-version/.claude-plugin/plugin.json': '{"name":"best-version"}', 'best-version/web/shell.html': html });
   for (const cwd of [tools, path.join(tools, 'best-version'), path.join(tools, 'best-version', 'web')]) assert.equal(note(cwd), '', cwd);
   folder('tools', { 'site/index.html': html }); // the real site next to it is found
-  assert.match(note(tools), /tools\/site already has/);
-  assert.match(note(folder('plugin-with-site', { '.claude-plugin/plugin.json': '{"name":"other"}', 'site/index.html': html })), /plugin-with-site\/site already has/);
+  assert.match(note(tools), /tools[\\/]site already has/);
+  assert.match(note(folder('plugin-with-site', { '.claude-plugin/plugin.json': '{"name":"other"}', 'site/index.html': html })), /plugin-with-site[\\/]site already has/);
 });
 
 test('a problem in the hook never stops anything', () => {

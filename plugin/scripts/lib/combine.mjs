@@ -6,7 +6,7 @@ import { attr, parse, rangeOf, sectionsOf, textOf, utf8, walk } from './marks.mj
 import { sameLook } from './compare.mjs';
 import { apartFromLinks, deadLinks, folderOf, linksIn, lostLinks, placeNow, relocate, wantedIds } from './links.mjs';
 import { addLooks, allStyledNames, localFile, notShown, onlyStyleDiffers } from './scan.mjs';
-import { splitMark } from './state.mjs';
+import { splitMark, within } from './state.mjs';
 
 const pageIn = (version, page) => version.pages.find((p) => p.page === page && p.html);
 const order = (html) => [...new Set(sectionsOf(html).map((s) => s.mark))];
@@ -70,7 +70,7 @@ function bringFiles(section, from, fromPage, targetDir, page, copied) {
     }
     fs.mkdirSync(path.dirname(place), { recursive: true });
     fs.copyFileSync(src, place);
-    copied.add(path.relative(targetDir, place));
+    copied.add(within(targetDir, place));
   }
   return out;
 }

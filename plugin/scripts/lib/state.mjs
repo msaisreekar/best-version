@@ -5,6 +5,7 @@ import path from 'node:path';
 export const DIR = '.best-version';
 export const home = (root) => path.join(root, DIR);
 export const versionDir = (root, id) => path.join(root, DIR, id);
+export const within = (dir, file) => path.relative(dir, file).split(path.sep).join('/'); // the same on Windows
 const file = (root) => path.join(root, DIR, 'state.json');
 
 export function readJson(p, fallback = null) {

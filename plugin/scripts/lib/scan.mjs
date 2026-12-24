@@ -4,7 +4,7 @@ import path from 'node:path';
 import { looksOnPage, namesOnPage, sameLook, sameStyle, styledNames, styleTokens } from './compare.mjs';
 import { attr, autoMark, elementAt, findMarks, parse, sectionTexts, strip, unmarkedBlocks, walk } from './marks.mjs';
 import { hash, isMarkedType, listFiles, listPages } from './site.mjs';
-import { registerMarks, splitMark, versionDir } from './state.mjs';
+import { registerMarks, splitMark, versionDir, within } from './state.mjs';
 
 const read = (p) => { try { return fs.readFileSync(p, 'latin1'); } catch { return ''; } };
 export const isRemote = (url) => /^([a-z][a-z+.-]*:|\/\/)/i.test(url);
@@ -180,7 +180,7 @@ function stylesOf(state, version, page) {
     for (const url of sheets.filter((u) => !isRemote(u))) {
       const file = localFile(version.dir, page.file, url);
       out.css += `\n${withImports(file, publicDir)}`;
-      out.sheets.push(path.relative(version.dir, file));
+      out.sheets.push(within(version.dir, file));
     }
     for (const n of nodes) {
       if (n.tag !== 'script' || /json/.test(attr(n, 'type') ?? '')) continue;

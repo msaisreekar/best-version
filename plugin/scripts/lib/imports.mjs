@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { elementAt } from './marks.mjs';
-import { readJson } from './state.mjs';
+import { readJson, within } from './state.mjs';
 
 const ENDINGS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.css', '.scss', '.sass', '.json', '.mdx'];
 const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
@@ -21,7 +21,7 @@ function resolve(dir, file, name, short) {
   const at = name.startsWith('.') ? path.join(dir, path.dirname(file), name) : s ? path.join(s.to, name.slice(s.from.length)) : null;
   if (!at) return null;
   const found = [at, ...ENDINGS.map((e) => at + e), ...ENDINGS.map((e) => path.join(at, `index${e}`))].find(isFile);
-  return found && !path.relative(dir, found).startsWith('..') ? path.relative(dir, found) : null;
+  return found && !within(dir, found).startsWith('..') ? within(dir, found) : null;
 }
 
 const IMPORT = /\bimport\s+(?:([\w$*\s{},]+?)\s+from\s*)?(["'])([^"'\n]+)\2|\bexport\s+[\w$*\s{},]+?\s+from\s*(["'])([^"'\n]+)\4|\b(?:import|require)\s*\(\s*(["'])([^"'\n]+)\6|@import\s+(["'])([^"'\n]+)\8/g;
@@ -46,7 +46,7 @@ export function needsOf(dir, place, holdsMore) {
       if (target) visit(target);
       else if (!name.startsWith('.') && !/^(node:|next(\/|$)|react(-dom)?(\/|$)|server-only$|client-only$)/.test(name)) packages.add(name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/'));
     }
-    for (const m of (only ?? text).matchAll(PUBLIC)) if (isFile(path.join(dir, 'public', m[1]))) files.add(path.join('public', m[1]));
+    for (const m of (only ?? text).matchAll(PUBLIC)) if (isFile(path.join(dir, 'public', m[1]))) files.add(path.posix.join('public', m[1]));
   };
   const text = read(path.join(dir, place.file));
   const shared = holdsMore || !place.alone;

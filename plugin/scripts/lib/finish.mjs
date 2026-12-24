@@ -40,8 +40,9 @@ function copyInto(from, to, files) {
   }
 }
 
-function tar(args, input) {
-  const r = spawnSync('tar', args, { encoding: 'utf8', input, maxBuffer: 2 ** 28 });
+// Run inside the folder with short names only: some versions of tar take the C: of a Windows path for another computer.
+function tar(at, args) {
+  const r = spawnSync('tar', args, { cwd: at, encoding: 'utf8', maxBuffer: 2 ** 28 });
   if (r.status !== 0) throw new Error(`Packing the versions failed, so the site was left as it is.\n${r.error?.message ?? r.stderr}`);
   return r.stdout;
 }
@@ -55,13 +56,12 @@ function pack(root, state) {
   fs.writeFileSync(path.join(at, 'archive', '.gitignore'), '*\n'); // for a project that gets git only later
   // Local time down to the millisecond, so that the names sort in the order the choices were made.
   const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace('T', '-').replace(/:/g, '').replace('.', '-');
-  const file = path.join(at, 'archive', `${stamp}.tar.gz`);
-  const names = path.join(at, 'files.txt');
-  fs.writeFileSync(names, `${files.join('\0')}\0`);
-  tar(['-czf', file, '-C', at, '--null', '-T', names]);
-  const packed = tar(['-tzf', file]).split('\n').filter(Boolean).length;
+  const file = `archive/${stamp}.tar.gz`;
+  fs.writeFileSync(path.join(at, 'files.txt'), `${files.join('\0')}\0`);
+  tar(at, ['-czf', file, '--null', '-T', 'files.txt']);
+  const packed = tar(at, ['-tzf', file]).split('\n').filter(Boolean).length;
   if (packed < files.length) throw new Error(`Packing the versions failed (${packed} of ${files.length} files), so the site was left as it is.`);
-  return file;
+  return path.join(at, file);
 }
 
 export function putLive(root, state, id, plan) {
@@ -104,7 +104,7 @@ export function bringBack(root, name) {
   const tmp = path.join(at, 'unpacking');
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(tmp);
-  tar(['-xzf', path.join(dir, file), '-C', tmp]);
+  tar(at, ['-xzf', `archive/${file}`, '-C', 'unpacking']);
   const state = readJson(path.join(tmp, 'state.json'));
   // The chosen version is what the site was made from, so it is the new starting point for "what did a version change".
   writeJson(path.join(tmp, 'baseline.json'), hashSite(path.join(tmp, state.chosen), state.type));
