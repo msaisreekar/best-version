@@ -202,7 +202,7 @@ test('the plugin itself is not part of a site it lies in', () => {
   fs.rmSync(at('best-version'), { recursive: true });
 });
 
-test('commands at the same moment share one switcher', { skip: process.platform === 'win32' }, async () => {
+test('commands at the same moment share one switcher', async () => {
   ok('stop');
   const open = () => new Promise((done) => {
     const child = spawn(process.execPath, [path.join(scripts, 'bv.mjs'), 'open'], { cwd: site });
@@ -213,8 +213,10 @@ test('commands at the same moment share one switcher', { skip: process.platform 
   const [first, ...others] = await Promise.all([open(), open(), open()]);
   assert.match(first, /^http:\/\/localhost:\d+\//);
   for (const other of others) assert.equal(other, first);
-  const running = spawnSync('ps', ['-axo', 'command'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.includes('server.mjs') && l.includes(site));
-  assert.equal(running.length, 1);
+  if (process.platform !== 'win32') { // Windows has no ps
+    const running = spawnSync('ps', ['-axo', 'command'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.includes('server.mjs') && l.includes(site));
+    assert.equal(running.length, 1);
+  }
   ok('choose', 'v1');
 });
 
