@@ -1,39 +1,63 @@
-# Best version
+# Best version: the guide
 
-Try a new design for your website without losing the old one.
+Try a new design for your website without losing the old one. For the short tour with pictures, see the [front page](../README.md).
 
 When you ask Claude Code for a design change, this plugin offers to make it as a **new version** (v2, v3 and so on). The version you had stays as it is. A bar at the bottom of the page lets you flip between them live, and you can build one website out of the best sections of each.
 
 ## What you need
 
-- Claude Code, and Node.js 18 or newer (tested with 24 and 25)
+- Claude Code, and Node.js 18 or newer (tested with 18, 24 and 25)
 - A website made with **plain HTML** or **Next.js** (tested with Next.js 14 and 16)
 
 There is nothing else to install. The plugin has no dependencies and sends nothing to the internet.
 
 ## Install
 
-In these commands, replace `/path/to/best-version` with the place where this folder is on your computer. Keep the quotes, in case that place has spaces in its name.
+Type these two lines in Claude Code, one after the other:
 
-Try it for one session, without installing. Run this in your website's folder:
-
-```bash
-claude --plugin-dir "/path/to/best-version"
+```text
+/plugin marketplace add msaisreekar/best-version
 ```
 
-Or install it for good, for all your websites:
+```text
+/plugin install best-version@best-version
+```
+
+Or run the same in a terminal:
 
 ```bash
-claude plugin marketplace add "/path/to/best-version"
+claude plugin marketplace add msaisreekar/best-version
 ```
 
 ```bash
 claude plugin install best-version@best-version
 ```
 
-The installed plugin runs from this folder, so keep the folder. If you move it, run the first of these two commands again with the new place.
+Then start a new session in your website's folder.
 
-To remove it later: `claude plugin uninstall best-version@best-version`.
+When you install it, Claude Code tells you that a hook reads every prompt you send. That is how the plugin notices a design request: it looks for words like "redesign" or "new hero". This happens on your computer. It keeps nothing, sends nothing to the internet, and only leaves Claude a short note. A second hook runs before Claude edits a file, to protect the versions that should not change.
+
+To get the newest version of the plugin later:
+
+```bash
+claude plugin marketplace update best-version
+```
+
+```bash
+claude plugin update best-version@best-version
+```
+
+To remove it:
+
+```bash
+claude plugin uninstall best-version@best-version
+```
+
+To try it for one session without installing, download the project and start Claude Code in your website's folder with the project's `plugin` folder. Replace `/path/to` with the place where you put it:
+
+```bash
+claude --plugin-dir "/path/to/best-version/plugin"
+```
 
 ## How to use it
 
@@ -82,23 +106,28 @@ In `2.3`, the 2 is the version and the 3 is the section. So `1.2, 2.3, 3.4` mean
 - Other frameworks, such as Astro, Vite, Vue or WordPress, are not supported yet. There Claude simply works without versions.
 - All versions of a Next.js site run at the same time, so many versions at once need memory. Delete the ones you are done with.
 - Versions share the outside world. If your site writes to a database, all versions write to the same one.
-- Built and tested on a Mac, with the browser engines of Chrome, Safari and Firefox. Linux should work. Windows has not been tested.
+- Built and tested on a Mac, with the browser engines of Chrome, Safari and Firefox. The automatic tests pass on Linux and Windows too, but the version page itself has not been looked at there yet.
 - While versions exist, tools that go through the whole project, such as a linter or a test runner, see the copies too.
 - While versions exist, Claude's editing tools are kept away from the original files. A shell command could still change them.
 
 ## For developers
 
 ```bash
+cd plugin
+```
+
+```bash
 node --test tests/*.test.mjs
 ```
 
-These tests cover the command and the server. They do not open a browser, so look at the version page yourself after a change in `web/`.
+These tests cover the command and the server. They do not open a browser, so look at the version page yourself after a change in `plugin/web/`. GitHub runs them on Linux and Windows after every change to the plugin.
 
 | Folder | What is in it |
 |---|---|
-| `skills/` | What Claude is told: new, mix, choose, open |
-| `hooks/` | Notices design requests, and guards the versions that should not change |
-| `scripts/bv.mjs` | The command behind it all. Run it without arguments for help |
-| `scripts/server.mjs` | The page with the version bar |
-| `scripts/lib/` | Copying, numbering, comparing and mixing |
-| `web/` | The version bar and the number labels |
+| `plugin/skills/` | What Claude is told: new, mix, choose, open |
+| `plugin/hooks/` | Notices design requests, and guards the versions that should not change |
+| `plugin/scripts/bv.mjs` | The command behind it all. Run it without arguments for help |
+| `plugin/scripts/server.mjs` | The page with the version bar |
+| `plugin/scripts/lib/` | Copying, numbering, comparing and mixing |
+| `plugin/web/` | The version bar and the number labels |
+| `media/` | The pictures and the film on the front page |
