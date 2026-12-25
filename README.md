@@ -1,4 +1,8 @@
-<img src="media/banner.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. Beside the name, a website in the shape of an ice pop, made of sections with the numbers 1.2, 2.3, 3.4 and 3.5.">
+<a href="media/best-version.mp4?raw=true"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/banner.webp"><img src="media/film-preview.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. A few silent seconds of the film: someone asks for a bolder website, the page flips between three versions, the sections 1.2, 2.3 and 3.4 are picked, and the finished site turns into an ice pop."></picture></a>
+
+<p align="center">
+  <a href="media/best-version.mp4?raw=true"><b>Full film with sound</b></a> · 44&nbsp;seconds · 7&nbsp;MB
+</p>
 
 <h1 align="center">Try a new design without losing the old one</h1>
 
@@ -13,12 +17,6 @@
   <a href="docs/GUIDE.md">Guide</a> &nbsp;|&nbsp;
   <a href="#contribute">Contribute</a> &nbsp;|&nbsp;
   <a href="#sponsor-this-project">Sponsor</a>
-</p>
-
-<a href="media/best-version.mp4?raw=true"><img src="media/film-preview.webp" alt="Silent preview of the film: someone asks for a bolder website, Claude asks whether to make it a new version, the page flips between three versions, sections are picked by number, and the finished mix becomes the website."></a>
-
-<p align="center">
-  The whole idea in 44 seconds. This preview is silent, so <a href="media/best-version.mp4?raw=true">download the film</a> (7 MB) to hear it too.
 </p>
 
 <p align="center">
@@ -61,31 +59,31 @@ Then start Codex in your website's folder. It asks about two new hooks: choose *
 
 ## How it works
 
-The ice pop shop in these pictures is made up. What you see of Claude Code and the plugin is real. In Codex it works the same way, only the questions come as normal messages.
+The ice pop shop in these pictures is made up, but its versions were made with the plugin. The bar, **See all** and **Mix** are real. Claude's questions are redrawn, word for word. In Codex it works the same way, only the questions come as normal messages.
 
 ### 1. Ask for a change
 
-Say what you want in your own words. It asks first: make this a new version, or change the design you have?
+Say what you want in your own words. It asks first: make this a new version, or change the design you have? A new version keeps your colors and fonts, unless you ask for others.
 
-<img src="media/1-ask.webp" alt="Now Claude asks first. The request is: make my website bolder, with big colour. Claude's question: Make this a new version, or change your current design? The answers: New version (v2), your current design stays as v1. Or: Change the current design, the old design is not kept.">
+<img src="media/1-ask.webp" alt="Now Claude asks first. The request is: make my website bolder and more playful. Claude's question: Make this a new version, or change your current design? The answers: New version (v2), your current design stays as v1. Or: Change the current design, the old design is not kept.">
 
 ### 2. Flip between versions
 
 Press <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, or click the tabs at the bottom. The page changes live, and you stay at the same spot.
 
-<img src="media/2-flip.webp" alt="A moving picture. The flavours section of the ice pop shop changes between v1 Original, v2 Big colour and v3 Poster. The bar at the bottom shows which version is open.">
+<img src="media/2-flip.webp" alt="A moving picture. The flavours section of the ice pop shop changes between v1 Original, v2 Big shapes and v3 Poster. All three have the same colors. The bar at the bottom shows which version is open.">
 
 ### 3. See them all at once
 
 **See all** puts every version side by side. Scroll one, and the others follow.
 
-<img src="media/3-see-all.webp" alt="Three versions of the same section side by side: v1 Original on white, v2 Big colour with bright stripes, and v3 Poster as a green price board.">
+<img src="media/3-see-all.webp" alt="Three versions of the same section side by side, all in the same colors: v1 Original as a simple row, v2 Big shapes with columns in the shape of ice pops, and v3 Poster as a menu board.">
 
 ### 4. Pick the parts you like
 
 Every section gets a number. In `2.3`, the 2 is the version and the 3 is the section. Click your favourites and press **Copy for Claude** (in Codex: **Copy for Codex**), or just type "I want 1.2, 2.3, 3.4".
 
-<img src="media/4-mix.webp" alt="The Mix panel beside the page. A grid lists Header, Hero, Flavours, Story and Footer for v1, v2 and v3. The numbers 1.2, 2.3 and 3.4 are picked. Below: Not picked on this page: Header, Footer. Claude will ask you about these. And a button: Copy for Claude.">
+<img src="media/4-mix.webp" alt="The Mix panel beside the page. A grid lists Header, Hero, Flavours, Story and Footer for v1, v2 and v3. The numbers 1.2, 2.3 and 3.4 are picked. Below: Not picked on this page: Header, Footer. Claude will ask you about these. Your mix gets one look: the colors and fonts that most of its sections have. And a button: Copy for Claude.">
 
 ### 5. It asks about the rest
 
@@ -95,7 +93,7 @@ You didn't mention the header or the footer? It asks which version they should c
 
 ### 6. Your mix is a new version
 
-The parts come together as v4. Versions 1, 2 and 3 stay exactly as they were, so you can mix as often as you like.
+The parts come together as v4, in one look: the colors and fonts that most of its sections have. Before you see it, it is checked: one header, one footer, no section missing or doubled. Versions 1, 2 and 3 stay exactly as they were, so you can mix as often as you like.
 
 <img src="media/6-new-version.webp" alt="The finished page with a label beside each part: 1.1 Header, 1.2 Hero, 2.3 Flavours, 3.4 Story and 3.5 Footer.">
 
