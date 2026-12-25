@@ -1,7 +1,7 @@
-<a href="media/best-version.mp4?raw=true"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/banner.webp"><img src="media/film-preview.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. A few silent seconds of the film: someone asks for a bolder website, the page flips between three versions, the sections 1.2, 2.3 and 3.4 are picked, and the finished site turns into an ice pop."></picture></a>
+<a href="media/best-version.mp4?raw=true"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/banner.webp"><img src="media/film-preview.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. A few silent seconds of the film: someone asks for a bolder website, the page changes into a second and a third version, the sections 1.2, 2.3 and 3.4 are picked and join into one page, and that page turns into an ice pop."></picture></a>
 
 <p align="center">
-  <a href="media/best-version.mp4?raw=true"><b>Full film with sound</b></a> · 44&nbsp;seconds · 7&nbsp;MB
+  <a href="media/best-version.mp4?raw=true"><b>Full film with sound</b></a> · 43&nbsp;seconds · 9&nbsp;MB
 </p>
 
 <h1 align="center">Try a new design without losing the old one</h1>
@@ -161,4 +161,4 @@ Best version is free. If it saved a design of yours, you can [sponsor it on GitH
 
 ## License
 
-[MIT](LICENSE): use it, change it and share it, as long as the copyright line and the license text stay with it. The music and the Pixabay sounds in the film are not covered by this. They keep the licenses of Mixkit and Pixabay.
+[MIT](LICENSE): use it, change it and share it, as long as the copyright line and the license text stay with it. The sound of the film is not covered by this: the voice and the music were made with Runway, and the Pixabay sounds keep the Pixabay license.
