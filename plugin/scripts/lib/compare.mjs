@@ -2,11 +2,13 @@
 // When in doubt the answer is "different": the worst case is one question too many, never one too few.
 import { attr, parse, sectionsOf, strip, walk } from './marks.mjs';
 import { hash } from './site.mjs';
+import { codeWithoutPaint, configTheme, cssWithoutPaint, htmlWithoutPaint, paintInCss, paintInHtml, paintVariables } from './theme.mjs';
 
 const squash = (s) => s.replace(/\s+/g, ' ').replace(/\s*([{};:,>+~])\s*/g, '$1').trim();
 const tidy = (css) => squash(css).replace(/;+(?=\}|$)/g, ''); // the last semicolon makes no difference
+const fontsFrom = (url) => [...url.matchAll(/family=([^:&"')]+)/g)].map((m) => decodeURIComponent(m[1]).replace(/\+/g, ' ')); // Google Fonts and the like
 
-function* statements(source) {
+export function* statements(source) {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
   let start = 0;
   let open = 0;
@@ -24,10 +26,13 @@ function* statements(source) {
   }
 }
 
-// Could this selector touch something in the section? `names` are the classes and ids in and around the section, and
-// `known` are those on any page of the site.
+// Could this selector touch something in the section? `names` are the classes, ids and elements in and around the section,
+// and `known` are those on any page of the site.
+const NAME = /[.#](?:\\.|[\w-]|[^\x00-\x7f])+/g;
+const tagsIn = (selector) => (selector.replace(/\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?/g, '').match(/(?<![\w.#\\-])[a-z][\w-]*/gi) ?? []).map((tag) => `<${tag.toLowerCase()}`);
 function couldMatch(selector, names, known) {
-  const wanted = (selector.replace(/:not\([^)]*\)/g, '').match(/[.#](?:\\.|[\w-]|[^\x00-\x7f])+/g) ?? []).map((n) => n.replace(/\\/g, ''));
+  let wanted = (selector.replace(/:not\([^)]*\)/g, '').match(NAME) ?? []).map((n) => n.replace(/\\/g, ''));
+  if (!wanted.length) wanted = tagsIn(selector);
   if (!wanted.length) return true;
   if (!wanted.some((n) => names.has(n))) return false;
   if (/[+~]|:(?:has|is|where|nth-child)\(/.test(selector)) return true; // these reach other elements, or list choices
@@ -37,13 +42,18 @@ function couldMatch(selector, names, known) {
 
 function collect(css, names, known, rules, optional) {
   for (const { head, body } of statements(css)) {
-    if (body === null) { if (head && !/^@(charset|layer)/.test(head)) rules.push(head); continue; }
+    if (body === null) {
+      const fonts = /^@import/.test(head) ? fontsFrom(head) : [];
+      for (const word of fonts) optional.push({ text: `font ${word}`, word });
+      if (head && !fonts.length && !/^@(charset|layer)/.test(head)) rules.push(head);
+      continue;
+    }
     if (/^@(media|supports|layer|container|scope|starting-style)/.test(head)) {
       const inside = [];
       collect(body, names, known, inside, optional);
       if (inside.length) rules.push(`${head}{${inside.join('')}}`);
     } else if (/^@(-webkit-)?keyframes /.test(head)) {
-      optional.push({ text: `${head}{${tidy(body)}}`, word: head.split(' ')[1] });
+      optional.push({ text: `${head}{${tidy(body)}}`, word: head.split(' ')[1], isMotion: true });
     } else if (head === '@font-face') {
       optional.push({ text: tidy(body), word: (/font-family:\s*["']?([^"';]+)/.exec(body)?.[1] ?? '').trim() });
     } else if (/^@theme/.test(head)) {
@@ -53,12 +63,13 @@ function collect(css, names, known, rules, optional) {
       const hits = head.split(',').filter((s) => couldMatch(s, names, known));
       if (!hits.length) continue;
       for (const [name, value] of variables(body)) optional.push({ text: `${hits}{${name}:${value}}`, variable: name });
-      const rest = tidy(body.replace(/(^|[;{\s])--[\w-]+\s*:[^;}]*;?/g, '$1'));
+      const rest = tidy(withoutVariables(body));
       if (rest) rules.push(`${hits}{${rest}}`);
     }
   }
 }
 
+const withoutVariables = (body) => body.replace(/(?<=^|[;{\s])--[\w-]+\s*:[^;}]*;?/g, '');
 function* variables(body) {
   for (const m of body.matchAll(/(?:^|[;{\s])(--[\w-]+)\s*:([^;}]*)/g)) yield [m[1], squash(m[2])];
 }
@@ -77,14 +88,16 @@ function isUsed(item, text, names) {
 
 function namesOf(nodes, names = new Set()) {
   for (const n of nodes) {
+    names.add(`<${n.tag}`);
     for (const c of (attr(n, 'class') ?? '').split(/\s+/)) if (c) names.add(`.${c}`);
     const id = attr(n, 'id');
     if (id) names.add(`#${id}`);
   }
   return names;
 }
+const namesInside = (node) => namesOf([node, ...walk(node)]);
 function namesAround(node) {
-  const names = namesOf([node, ...walk(node)]);
+  const names = namesInside(node).add('<html').add('<body');
   for (let p = node.parent; p && p.tag !== '#top'; p = p.parent) namesOf([p], names);
   return names;
 }
@@ -95,63 +108,122 @@ export const namesOnPage = (html) => namesOf(walk(parse(html)));
 const visible = (html) => squash(strip(html).replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->/gi, '').replace(/(["'#])(?:_R_\w*_|_r_\w+_|:[rR]\w+:)/g, '$1id')
   .replace(/(?<=["'\s])[\w-]+-module__[\w-]+?__([\w-]+)|(?<=["'\s])[\w-]+?_([\w-]+)__(?=[\w-]*[\dA-Z])[\w-]{5}(?=["'\s])/g, (all, a, b) => a ?? b));
 
-// What a section is made of, whatever it looks like: its elements and texts, without classes and inline styles.
-const shapeOf = (html) => visible(html).replace(/\s(?:class|style)=(?:"[^"]*"|'[^']*'|[^\s>]+)/g, '');
-
-// class or id name -> everything the stylesheets say about it. Shows which styles a section would miss elsewhere.
-export function styledNames(css, found = new Map(), around = '') {
-  for (const { head, body } of statements(css)) {
-    if (body === null) continue;
-    if (/^@(media|supports|layer|container|scope)/.test(head)) { styledNames(body, found, `${around}${head} `); continue; }
-    if (head.startsWith('@')) continue;
-    for (const n of new Set(head.match(/[.#](?:\\.|[\w-]|[^\x00-\x7f])+/g) ?? [])) found.set(n.replace(/\\/g, ''), `${found.get(n) ?? ''}${around}${head}{${tidy(body)}}`);
-  }
+// What a stylesheet says about a section with these names: ".btn" -> its rules, and "<h2" -> those for the h2 elements.
+// Shows which styles a section would miss in another version.
+export function rulesByName(css, names, known) {
+  const found = new Map();
+  const visit = (text, around) => {
+    for (const { head, body } of statements(text)) {
+      if (body === null) continue;
+      if (/^@(media|supports|layer|container|scope)/.test(head)) { visit(body, `${around}${head} `); continue; }
+      const hits = head.startsWith('@') ? [] : head.split(',').filter((s) => couldMatch(s, names, known));
+      const rest = tidy(withoutVariables(body));
+      if (!hits.length || !rest) continue;
+      const about = hits.flatMap((s) => [...(s.match(NAME) ?? []).map((n) => n.replace(/\\/g, '')), ...tagsIn(s.split(/[\s>+~]+(?![^(]*\))/).pop())]);
+      for (const n of new Set(about)) found.set(n, `${found.get(n) ?? ''}${around}${hits}{${rest}}\n`);
+    }
+  };
+  visit(css, '');
   return found;
 }
 
-// Colors and fonts that a piece of page or stylesheet uses, to tell whether two designs would look odd side by side.
-export function styleTokens(text) {
-  const tokens = new Set();
-  for (const [c] of text.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\)/gi)) tokens.add(squash(c.toLowerCase()));
-  for (const m of text.matchAll(/font-family:([^;}]+)/gi)) tokens.add(squash(m[1].toLowerCase()));
-  for (const m of text.matchAll(/(?<![\w-])(bg|text|border|from|via|to|ring|fill|stroke|divide|accent|outline|decoration)-(?:(white|black)|([a-z]+(?:-[a-z]+)*)-(\d{2,3}))(?![\w-])/g)) {
-    if (m[3]) tokens.add(m[3]);
-    if (m[1] === 'bg') tokens.add(m[2] === 'black' || Number(m[4]) >= 700 ? 'dark area' : 'light area');
-  }
-  for (const m of text.matchAll(/(?<![\w-])font-(sans|serif|mono|\[[^\]]+\])(?![\w-])/g)) tokens.add(`font ${m[1]}`);
-  return tokens;
+// The variables and animations a stylesheet defines, with every value they get: "--glow" -> ["#f00"], "@keyframes rise" -> [its steps]
+export function definedIn(css) {
+  const found = new Map();
+  const add = (name, value) => found.set(name, [...(found.get(name) ?? []), value]);
+  for (const [name, value] of variables(css.replace(/\/\*[\s\S]*?\*\//g, ''))) add(name, value);
+  const visit = (text) => {
+    for (const { head, body } of statements(text)) {
+      if (body === null) continue;
+      if (/^@(-webkit-)?keyframes /.test(head)) add(`@keyframes ${head.split(' ')[1]}`, tidy(body));
+      else if (/^@(media|supports|layer|theme)/.test(head)) visit(body);
+    }
+  };
+  visit(css);
+  return found;
 }
 
-// page: { html, css, modules: [{ base, text }], links: [stylesheet urls], scripts: [text], extra }
-// known: the classes and ids on all pages of the site
-// Returns mark -> { look: fingerprint, shape: the same without its style, markup, tokens: colors and fonts, names: classes and ids }
+// The names that a site's own Tailwind theme adds, so that bg-brand is known to be a color.
+export function themeNames(page) {
+  const { colors, fonts } = configTheme([page.extra, ...page.scripts.filter((t) => /tailwind\.config/.test(t))].join('\n'));
+  const inCss = (kind) => [...page.css.matchAll(new RegExp(`--${kind}-([\\w-]+)\\s*:`, 'g'))].map((m) => m[1]);
+  return { config: { colors: [...colors.keys()], fonts: [...fonts.keys()] }, all: { colors: [...colors.keys(), ...inCss('color')], fonts: [...fonts.keys(), ...inCss('font')] } };
+}
+
+// Everything that a text needs of the variables, fonts and animations a page offers, and what those need in turn.
+function usedIn(text, optional, names) {
+  const used = [];
+  let all = text;
+  let left = optional;
+  for (let more = true; more;) {
+    const now = left.filter((o) => isUsed(o, all, names));
+    left = left.filter((o) => !now.includes(o));
+    all += `\n${now.map((o) => o.text).join('\n')}`;
+    used.push(...now);
+    more = now.length > 0;
+  }
+  return { used, all };
+}
+
+/*
+  page:  { html, css, modules: [{ base, text }], links: [stylesheet urls], scripts: [text], extra }
+  known: the classes, ids and elements on all pages of the site
+  Returns mark -> {
+    look, layout, view   fingerprints: everything that can make a difference, the same without colors and fonts, and the
+                         look without scripts
+    markup, rules        its HTML, and the CSS that can touch it
+    paint, uses          its colors and fonts, and the variables that some of them come from
+    fixed, needs         the same for what the section would take along to another version: not what it gets from the page
+    takes, text          every variable and animation it would need there, and its HTML with the rules about it
+    names, own           the classes, ids and elements in and around it, and those inside
+  }
+*/
 export function looksOnPage(page, known) {
   const looks = new Map();
+  const theme = themeNames(page);
+  const holds = new Set(paintVariables(page.css).keys());
   for (const s of sectionsOf(page.html)) {
-    const names = namesAround(s.node);
-    const rules = [];
-    const optional = [];
-    collect(page.css, names, known, rules, optional);
-    const around = [];
-    for (let p = s.node.parent; p && p.tag !== '#top'; p = p.parent) around.push(visible(page.html.slice(p.start, p.openEnd)));
-    for (const m of page.modules) if ([...names].some((n) => n.startsWith(`.${m.base}_`) || n.startsWith(`.${m.base}-module`))) rules.push(tidy(m.text));
+    const around = namesAround(s.node);
+    const own = new Set([...namesInside(s.node)].filter((n) => n[0] !== '<'));
+    const [rules, ownRules, optional] = [[], [], []];
+    collect(page.css, around, known, rules, optional);
+    collect(page.css, own, known, ownRules, []);
+    const outer = [];
+    for (let p = s.node.parent; p && p.tag !== '#top'; p = p.parent) outer.push(page.html.slice(p.start, p.openEnd));
+    for (const m of page.modules) {
+      const isFrom = (n) => n.startsWith(`.${m.base}_`) || n.startsWith(`.${m.base}-module`);
+      if ([...around].some(isFrom)) rules.push(tidy(m.text));
+      if ([...own].some(isFrom)) ownRules.push(tidy(m.text));
+    }
     for (const url of page.links) {
-      const fonts = [...url.matchAll(/family=([^:&]+)/g)].map((m) => decodeURIComponent(m[1]).replace(/\+/g, ' '));
+      const fonts = fontsFrom(url);
       if (fonts.length) for (const word of fonts) optional.push({ text: `font ${word}`, word });
       else rules.push(url);
     }
-    for (const text of page.scripts) if (/tailwind/.test(text) || [...names].some((n) => n.length > 3 && text.includes(n.slice(1)))) rules.push(squash(text));
-    let text = [visible(page.html.slice(s.start, s.end)), ...around, ...rules, page.extra].join('\n');
-    let left = optional;
-    for (let more = true; more;) {
-      const now = left.filter((o) => isUsed(o, text, names));
-      left = left.filter((o) => !now.includes(o));
-      text += `\n${now.map((o) => o.text).join('\n')}`;
-      more = now.length > 0;
-    }
+    const scripts = page.scripts.filter((text) => /tailwind/.test(text) || [...around].some((n) => n[0] !== '<' && n.length > 3 && text.includes(n.slice(1)))).map(squash);
+    const html = page.html.slice(s.start, s.end);
+    const seen = [html, ...outer].map(visible);
+    const { used, all } = usedIn([...seen, ...rules, ...scripts, page.extra].join('\n'), optional, around);
+    const mine = usedIn([html, ...ownRules].join('\n'), optional, own).used;
+    const css = [...rules, ...used.map((o) => o.text)];
+    const bare = [
+      ...seen.map((h) => htmlWithoutPaint(h, holds, theme.all)),
+      ...[...rules, ...used.filter((o) => !holds.has(o.variable)).map((o) => o.text)].map((r) => cssWithoutPaint(r, holds)).filter(Boolean),
+      ...[...scripts, page.extra].map((t) => codeWithoutPaint(t, theme.all)),
+    ];
+    const variablesOf = (list) => list.map((o) => o.variable).filter((v) => holds.has(v));
     const old = looks.get(s.mark);
-    const markup = visible(page.html.slice(s.start, s.end)).replace(/\s?\bfrom-v\d+\b/g, ''); // a class that keeps moved styles apart
-    looks.set(s.mark, { markup: (old?.markup ?? '') + markup, look: hash(`${old?.look ?? ''}${text}`), shape: hash(`${old?.shape ?? ''}${shapeOf(page.html.slice(s.start, s.end))}`), tokens: new Set([...(old?.tokens ?? []), ...styleTokens(text)]), names: new Set([...(old?.names ?? []), ...names]) });
+    const both = (key, more) => new Set([...(old?.[key] ?? []), ...more]);
+    const print = (key, text) => hash(`${old?.[key] ?? ''}${text}`);
+    looks.set(s.mark, {
+      look: print('look', all), layout: print('layout', bare.join('\n')), view: print('view', [...seen, ...css].join('\n')),
+      markup: (old?.markup ?? '') + seen[0].replace(/\s?\bfrom-v\d+\b/g, ''), // a class that keeps moved styles apart
+      rules: both('rules', rules),
+      paint: both('paint', [...paintInHtml([html, ...outer].join(''), theme.config), ...paintInCss(css.join('\n'))]), uses: both('uses', variablesOf(used)),
+      fixed: both('fixed', [...paintInHtml(html, theme.config), ...paintInCss([...ownRules, ...mine.filter((o) => !o.variable).map((o) => o.text)].join('\n'))]), needs: both('needs', variablesOf(mine)),
+      takes: both('takes', mine.filter((o) => o.variable || o.isMotion).map((o) => o.variable ?? `@keyframes ${o.word}`)), text: `${old?.text ?? ''}${html}\n${ownRules.join('\n')}\n`,
+      names: both('names', around), own: both('own', namesInside(s.node)),
+    });
   }
   return looks;
 }
@@ -164,19 +236,4 @@ export function sameLook(a, b, mark, what = 'looks') {
   if (!x || !y || x.code !== y.code) return false;
   const both = [...new Set([...Object.keys(x.on), ...Object.keys(y.on)])].filter((p) => pageNames(a).has(p) && pageNames(b).has(p));
   return both.length > 0 && both.every((p) => x.on[p] === y.on[p]);
-}
-
-// Do two versions share the same overall style: fonts, colors, spacing, everything that is not tied to one section?
-export function sameStyle(a, b) {
-  const read = (page) => {
-    const rules = [];
-    const optional = [];
-    collect(page.css, new Set(), new Set(), rules, optional);
-    const vars = new Map(optional.filter((o) => o.variable).map((o) => [o.variable, o.text]));
-    const tags = [...walk(parse(page.html))].filter((n) => n.tag === 'html' || n.tag === 'body');
-    return { rules: rules.join('\n'), vars, tags: tags.map((n) => visible(page.html.slice(n.start, n.openEnd))).join(), extra: page.extra };
-  };
-  const x = read(a);
-  const y = read(b);
-  return x.rules === y.rules && x.tags === y.tags && x.extra === y.extra && [...x.vars].every(([k, v]) => !y.vars.has(k) || y.vars.get(k) === v);
 }

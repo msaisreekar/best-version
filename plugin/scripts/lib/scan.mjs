@@ -1,10 +1,11 @@
 // Reads one version: its pages, the sections on them, where each section lives in the source, and how it looks.
 import fs from 'node:fs';
 import path from 'node:path';
-import { looksOnPage, namesOnPage, sameLook, sameStyle, styledNames, styleTokens } from './compare.mjs';
-import { attr, autoMark, elementAt, findMarks, parse, sectionTexts, strip, unmarkedBlocks, walk } from './marks.mjs';
+import { definedIn, looksOnPage, namesOnPage, rulesByName, themeNames } from './compare.mjs';
+import { attr, autoMark, barsOn, elementAt, findMarks, keepBars, parse, sectionTexts, strip, unmarkedBlocks, walk } from './marks.mjs';
 import { hash, isMarkedType, listFiles, listPages } from './site.mjs';
 import { registerMarks, splitMark, versionDir, within } from './state.mjs';
+import { codeWithoutPaint, cssWithoutPaint, paintInCss, paintVariables } from './theme.mjs';
 
 const read = (p) => { try { return fs.readFileSync(p, 'latin1'); } catch { return ''; } };
 export const isRemote = (url) => /^([a-z][a-z+.-]*:|\/\/)/i.test(url);
@@ -13,13 +14,17 @@ export const isRemote = (url) => /^([a-z][a-z+.-]*:|\/\/)/i.test(url);
 
 export function markStatic(root, state, id) {
   const dir = versionDir(root, id);
-  let homePage;
+  const parent = state.versions.find((v) => v.id === id)?.from;
+  let home;
   for (const p of listPages(dir, state)) { // the home page comes first
     const file = path.join(dir, p.file);
     const before = read(file);
-    const after = autoMark(before, p.page, homePage);
-    if (after !== before) fs.writeFileSync(file, after, 'latin1');
-    if (!p.page) homePage = sectionTexts(after);
+    let after = autoMark(before, p.page, home && sectionTexts(home));
+    if (after !== before) {
+      after = keepBars(before, after, (parent && read(path.join(versionDir(root, parent), p.file))) || home || '');
+      fs.writeFileSync(file, after, 'latin1');
+    }
+    if (!p.page) home = after;
   }
 }
 
@@ -110,7 +115,9 @@ export async function scan(root, state, id, ports = {}) {
   await visitAll(pages.filter((p) => p.pattern));
   // A component can still carry the mark of a page that is gone.
   const has = new Set([...places.keys()].filter((m) => pages.some((p) => p.page === splitMark(m).page || p.marks.includes(m))));
-  const version = { id, name: state.versions.find((v) => v.id === id)?.name ?? '', dir, files, pages, places, has };
+  const bars = new Map(); // mark -> { role: 'header' or 'footer', pages: where it stands }
+  for (const p of pages) for (const [mark, role] of barsOn(p.html)) bars.set(mark, { role, pages: new Set([...(bars.get(mark)?.pages ?? []), p.page]) });
+  const version = { id, name: state.versions.find((v) => v.id === id)?.name ?? '', dir, files, pages, places, has, bars };
   const behind = age < 10_000 ? new Set(notShown(version).map((m) => splitMark(m).page)) : new Set();
   if (behind.size) { // a busy computer can need longer
     await wait(1500);
@@ -170,7 +177,11 @@ export function localFile(dir, pageFile, url) {
 const styleTags = (html, nodes) => nodes.filter((n) => n.tag === 'style').map((n) => html.slice(n.openEnd, n.end).replace(/<\/style>$/i, '')).join('\n');
 const isStylesheet = (n) => n.tag === 'link' && /stylesheet/i.test(attr(n, 'rel') ?? '') && attr(n, 'href');
 
-function stylesOf(state, version, page) {
+export function stylesOf(state, version, page) {
+  if (page.styles?.of !== page.html) page.styles = { of: page.html, ...readStyles(state, version, page) };
+  return page.styles;
+}
+function readStyles(state, version, page) {
   const nodes = [...walk(parse(page.html))];
   const sheets = nodes.filter(isStylesheet).map((n) => attr(n, 'href'));
   const publicDir = state.type === 'next' ? path.join(version.dir, 'public') : version.dir;
@@ -201,81 +212,90 @@ function stylesOf(state, version, page) {
   return out;
 }
 
-const markedPages = (version) => version.pages.filter((p) => p.marks.length);
+export const markedPages = (version) => version.pages.filter((p) => p.marks.length);
 
 // Is this a file with more in it than one section?
 export const holdsMore = (version, file) => version.pages.some((p) => p.file === file) || /(^|\/)(layout|template|default|_app)\.\w+$/.test(file);
 
-// Adds to a version, for each section: looks ({ on: { page: fingerprint }, code }), shapes (the same without its style),
-// markups (page -> its HTML), tokens (its colors and fonts) and names (its classes).
+/*
+  Adds to a version what looksOnPage() finds out about each section:
+    looks, layouts, views: mark -> { on: { page: fingerprint }, code }, for sameLook()
+    markups: mark -> { page: its HTML }     texts: mark -> text
+    rules, paint, uses, fixed, needs, takes, names, own: mark -> Set
+  and for the version as a whole: allPaint (every color and font of its sections and variables), variables (those that hold
+  one: name -> values), defines (all variables and animations: name -> values), known (all classes, ids and elements) and theme (the names of
+  its own Tailwind colors and fonts).
+*/
 export function addLooks(state, version) {
   if (version.looks) return version;
-  Object.assign(version, { looks: new Map(), shapes: new Map(), markups: new Map(), tokens: new Map(), names: new Map(), allTokens: new Set() });
+  const sets = ['rules', 'paint', 'uses', 'fixed', 'needs', 'takes', 'names', 'own'];
+  for (const key of ['looks', 'layouts', 'views', 'markups', 'texts', 'variables', ...sets]) version[key] = new Map();
   const known = new Set(version.pages.flatMap((p) => [...namesOnPage(p.html)]));
+  Object.assign(version, { known, allPaint: new Set(), defines: new Map(), theme: { colors: [], fonts: [] } });
   for (const page of markedPages(version)) {
     const styles = stylesOf(state, version, page);
-    for (const t of styleTokens(`${strip(page.html)}\n${styles.css}`)) version.allTokens.add(t);
-    for (const [mark, { look, shape, markup, tokens, names }] of looksOnPage(styles, known)) {
-      version.markups.set(mark, { ...version.markups.get(mark), [page.page]: markup });
-      for (const [map, value] of [[version.looks, look], [version.shapes, shape]]) map.set(mark, { on: { ...map.get(mark)?.on, [page.page]: value } });
-      version.tokens.set(mark, new Set([...(version.tokens.get(mark) ?? []), ...tokens]));
-      version.names.set(mark, new Set([...(version.names.get(mark) ?? []), ...names]));
+    const theme = themeNames(styles);
+    for (const p of [...theme.config.colors, ...theme.config.fonts.map((f) => `font ${f}`)]) version.allPaint.add(p);
+    for (const [name, values] of paintVariables(styles.css)) {
+      if (!version.variables.has(name)) version.variables.set(name, values);
+      for (const p of paintInCss(values.map((v) => `${name}:${v}`).join(';'))) version.allPaint.add(p);
+    }
+    for (const [name, values] of definedIn([styles.css, ...styles.modules.map((m) => m.text)].join('\n'))) version.defines.set(name, [...new Set([...(version.defines.get(name) ?? []), ...values])]);
+    for (const key of ['colors', 'fonts']) version.theme[key] = [...new Set([...version.theme[key], ...theme.all[key]])];
+    for (const [mark, found] of looksOnPage(styles, known)) {
+      version.markups.set(mark, { ...version.markups.get(mark), [page.page]: found.markup });
+      version.texts.set(mark, `${version.texts.get(mark) ?? ''}${found.text}`);
+      for (const [map, value] of [[version.looks, found.look], [version.layouts, found.layout], [version.views, found.view]]) map.set(mark, { on: { ...map.get(mark)?.on, [page.page]: value } });
+      for (const key of sets) version[key].set(mark, new Set([...(version[key].get(mark) ?? []), ...found[key]]));
+      for (const p of found.paint) version.allPaint.add(p);
     }
   }
   // A component can behave differently while it looks the same, so its code counts too: the whole file if it is there
   // for this section only, and just the section's own element in a page or layout that also holds other things.
   if (state.type === 'next') {
-    for (const [mark, look] of version.looks) {
+    for (const mark of version.looks.keys()) {
       const own = (version.places.get(mark) ?? []).map((p) => {
         const text = read(path.join(version.dir, p.file));
-        return hash(strip(p.alone && !holdsMore(version, p.file) ? text : elementAt(text, p.index)));
+        return strip(p.alone && !holdsMore(version, p.file) ? text : elementAt(text, p.index));
       });
-      look.code = own.sort().join();
+      version.looks.get(mark).code = own.map(hash).sort().join();
+      version.layouts.get(mark).code = own.map((text) => hash(codeWithoutPaint(text, version.theme))).sort().join();
     }
   }
   return version;
 }
 
-function haveSameStyle(state, a, b) {
-  const x = markedPages(a)[0];
-  const y = x && markedPages(b).find((p) => p.page === x.page);
-  return Boolean(y) && sameStyle(stylesOf(state, a, x), stylesOf(state, b, y));
+// A class from a CSS module has a made-up name on the page. This is what it is called in every version: "hero.module .title".
+// A copy of the file for a mix, such as hero-v2.module.css, counts as the same one.
+const inModule = (file, name) => `${file.replace(/-v\d+$/, '')}.module ${name}`;
+export function plainName(name) {
+  const [, file, own] = /^\.([\w-]+)-module__[\w-]+?__([\w-]+)$/.exec(name) ?? /^\.([\w-]+?)_([\w-]+)__[\w-]{5}$/.exec(name) ?? [];
+  return file ? inModule(file, `.${own}`) : name;
 }
 
-// The same content in two versions, and only its style is different?
-export const onlyStyleDiffers = (a, b, mark) => sameLook(a, b, mark, 'shapes') && !sameLook(a, b, mark);
-
-// Would sections from these versions look out of place next to each other? Not when a version only changed the sections
-// that are taken from it: then they were made to go with the rest.
-export function stylesClash(state, byId, decided, base) {
-  const a = byId.get(base);
-  const parentOf = (v) => byId.get(state.versions.find((x) => x.id === v.id)?.from);
-  const alsoChanged = (v) => (parentOf(v) ? [...v.looks.keys()].filter((m) => decided.get(m) !== v.id && parentOf(v).looks.has(m) && !sameLook(v, parentOf(v), m)) : []);
-  for (const id of new Set(decided.values())) {
-    if (!id || id === base) continue;
-    const b = byId.get(id);
-    if (!haveSameStyle(state, a, b)) return true;
-    const more = [a, b].map(alsoChanged);
-    // A new style that reaches more than the sections taken from this version, such as new buttons everywhere.
-    if ([a, b].some((v, i) => more[i].some((m) => onlyStyleDiffers(v, parentOf(v), m)))) return true;
-    if (!more.flat().length && [a, b].every((v) => v.id === 'v1' || parentOf(v))) continue; // nothing but these sections changed
-    const both = [...a.looks.keys()].filter((m) => b.looks.has(m));
-    if (both.length && both.filter((m) => sameLook(a, b, m)).length * 2 >= both.length) continue;
-    const moved = [...decided].filter(([, from]) => from === id).map(([mark]) => mark);
-    if (moved.some((m) => !b.looks.has(m) || [...b.tokens.get(m)].some((t) => !a.allTokens.has(t)))) return true; // colors or fonts that are new here
-  }
-  return false;
-}
-
-// name -> rules, over all pages of a version
-export function allStyledNames(state, version) {
+// What the stylesheets of a version say about a section with these names: name -> rules, over all of its pages. With
+// `bare`, without colors and fonts.
+export function stylesFor(state, version, names, bare) {
+  const plain = [...names].map(plainName);
   const found = new Map();
   const done = new Set();
-  for (const page of markedPages(version)) {
-    const { css } = stylesOf(state, version, page);
-    if (done.has(css)) continue;
+  const add = (css, wanted, known, as) => {
+    if (done.has(css)) return;
     done.add(css);
-    for (const [name, rules] of styledNames(css)) if (!found.get(name)?.includes(rules)) found.set(name, (found.get(name) ?? '') + rules);
+    const holds = bare ? new Set([...version.variables.keys()]) : null;
+    for (const [name, rules] of rulesByName(css, wanted, known)) {
+      const text = bare ? rules.split('\n').map((r) => cssWithoutPaint(r, holds)).filter((r) => /\{[^{}]/.test(r)).join('\n') : rules;
+      if (text) found.set(as(name), (found.get(as(name)) ?? '') + text);
+    }
+  };
+  for (const page of markedPages(version)) {
+    const { css, modules } = stylesOf(state, version, page);
+    add(css, names, version.known, (name) => name);
+    for (const m of modules) {
+      const start = inModule(m.base, '');
+      const own = plain.filter((n) => n.startsWith(start)).map((n) => n.slice(start.length));
+      if (own.length) add(m.text, new Set([...own, ...[...names].filter((n) => n[0] === '<')]), new Set(), (name) => (name[0] === '<' ? name : inModule(m.base, name)));
+    }
   }
   return found;
 }

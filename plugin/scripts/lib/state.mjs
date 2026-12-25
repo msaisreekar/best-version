@@ -79,3 +79,12 @@ export const title = (slot) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 export const label = (page, version, number) => `${page ? page + ' ' : ''}${version.replace(/^v/, '')}.${number}`;
+
+// The version where colors and fonts other than those of the site began, if this one has them: itself, the one it was made
+// from, and so on. Null if it has those of the site. look: 'new' if the user asked for other ones here, 'same' if they wanted
+// those of the site back, or the version that has the same ones.
+export function ownLook(state, id) {
+  const find = (x) => state.versions.find((v) => v.id === x);
+  for (let v = find(id); v && v.look !== 'same'; v = find(v.look ?? v.from)) if (v.look === 'new') return v.id;
+  return null;
+}

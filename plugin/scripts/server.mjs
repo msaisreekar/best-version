@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { markStatic, numberSections, scan } from './lib/scan.mjs';
-import { home, readJson, readState, registerMarks, updateState, versionDir, writeJson } from './lib/state.mjs';
+import { home, ownLook, readJson, readState, registerMarks, updateState, versionDir, writeJson } from './lib/state.mjs';
 
 const root = path.resolve(process.argv[2]);
 const build = process.argv[3] ?? '';
@@ -342,7 +342,7 @@ function snapshot() {
   if (!state) return null;
   return {
     key: `${root} ${build}`, root, assistant: state.assistant ?? 'Claude', project: path.basename(root), type: state.type, home: state.home, current: state.current, sections: state.sections,
-    versions: state.versions.map((s) => ({ ...s, port: live.get(s.id)?.port, status: live.get(s.id)?.status })),
+    versions: state.versions.map((s) => ({ ...s, ownLook: ownLook(state, s.id), port: live.get(s.id)?.port, status: live.get(s.id)?.status })),
     picks: readJson(picksFile, {}),
   };
 }

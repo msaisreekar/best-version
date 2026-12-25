@@ -124,6 +124,8 @@ const SEMANTIC = new Set(['header', 'nav', 'main', 'section', 'article', 'aside'
 const WRAPPER = /^(wrap|container|content|page|main|app|root|site|layout|inner|body)/i;
 const PLAIN = /^(section|container|wrapper|wrap|content|block|row|inner|main|page|dark|light|alt|reveal|fade|animate|active|full|bg|site|app)([-_].*)?$/;
 const HERO = /(^|[-_])(hero|banner|masthead|jumbotron|intro|landing|home|top)([-_]|$)/;
+// "site-header", "main-nav" or "footer": what a header, a menu or a footer is called when it is a plain <div>
+const BAR = /^(?:(?:site|main|page|global|sticky|top|big|mega)-)*(?:(header|masthead)|(nav|navbar|navigation|topbar|menubar)|(footer|foot))$/;
 
 const slug = (s) => s.toLowerCase().replace(/&[a-z#0-9]+;/g, ' ').normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 32).replace(/-+$/, '');
 export const utf8 = (s) => Buffer.from(s, 'latin1').toString('utf8'); // files are read byte by byte, people read text
@@ -135,6 +137,9 @@ function candidates(html, node) {
     && (plainText(html, k) || /<(img|video|svg|canvas|iframe|input|picture)\b/i.test(inner(html, k))));
 }
 
+// The names of an element: its id and classes
+const namesOf = (node) => [attr(node, 'id'), ...(attr(node, 'class') ?? '').split(/\s+/)].filter(Boolean).map((n) => slug(utf8(n)));
+
 // Looks through wrappers until it reaches the blocks a visitor would call sections.
 function blocks(html, node) {
   const kids = candidates(html, node);
@@ -142,7 +147,7 @@ function blocks(html, node) {
     const deeper = candidates(html, k);
     const names = `${attr(k, 'id') ?? ''} ${attr(k, 'class') ?? ''}`.trim().split(/\s+/);
     const wraps = k.tag === 'main' ? deeper.length > 0
-      : !['header', 'nav', 'footer', 'section', 'form', 'figure'].includes(k.tag) && deeper.length > 1
+      : !['header', 'nav', 'footer', 'section', 'form', 'figure'].includes(k.tag) && deeper.length > 1 && !namesOf(k).some((n) => BAR.test(n))
         && (kids.length === 1 || names.some((n) => WRAPPER.test(n)) || deeper.filter((d) => SEMANTIC.has(d.tag)).length > 1);
     return wraps ? blocks(html, k) : [k];
   });
@@ -155,6 +160,9 @@ function nameOf(html, node) {
   const cls = utilities ? '' : classes.map((c) => slug(c).replace(/^section-|-(section|area|wrapper|container|block)$/g, '')).find((c) => c && !PLAIN.test(c)) ?? '';
   const h1 = [...walk(node)].some((n) => n.tag === 'h1');
   if (['header', 'nav', 'footer'].includes(node.tag)) return node.tag === 'header' && h1 && HERO.test(`${id} ${cls}`.replace(/ /g, '-')) ? 'hero' : node.tag;
+  const bar = namesOf(node).map((n) => BAR.exec(n)).find(Boolean);
+  if (bar?.[3]) return 'footer';
+  if (bar && ![...walk(node)].some((n) => ['h1', 'h2'].includes(n.tag))) return bar[1] ? 'header' : 'nav'; // with a headline, "page-header" is the title of a page
   if (h1 && (HERO.test(id) || HERO.test(cls) || !(id || cls))) return 'hero';
   if ((id && !PLAIN.test(id)) || cls) return id && !PLAIN.test(id) ? id : cls;
   const heading = [...walk(node)].find((n) => /^h[1-6]$/.test(n.tag));
@@ -166,6 +174,45 @@ const underMark = (node) => { for (let n = node; n; n = n.parent) if (isMarked(n
 const bodyOf = (html) => { const top = parse(html); return [...walk(top)].find((n) => n.tag === 'body') ?? top; };
 // The sections a visitor would see that carry no mark.
 const unmarkedNodes = (html, body) => blocks(html, body).filter((n) => !underMark(n) && ![...walk(n)].some(isMarked));
+
+// ---------- the header and the footer ----------
+
+const HEAD = /^(?:(?:site|main|page|global|sticky)-)*(?:header|masthead)(?:-\d+)?$/;
+const MENU = /^(?:(?:site|main|page|top|global|sticky)-)*(?:nav|navbar|navigation|topbar|menubar)(?:-\d+)?$/;
+const FOOT = /^(?:(?:site|main|page|big|mega|global)-)*(?:footer|foot|colophon|bottom)(?:-\d+)?$/;
+const RIGHTS = /©|&copy;|&#169;|\bcopyright\b|\ball rights reserved\b/i;
+
+// mark -> 'header' or 'footer', for the one section of a page that is its header and the one that is its footer. A version
+// can build them from other elements and call them something else, so where they stand and what is in them counts as well.
+export function barsOn(html) {
+  const list = sectionsOf(html).filter((s, i, all) => all.findIndex((x) => x.mark === s.mark) === i);
+  const best = {};
+  const offer = (role, mark, grade, later) => { if (grade && (!best[role] || grade < best[role].grade || (later && grade === best[role].grade))) best[role] = { mark, grade }; };
+  list.forEach(({ mark, node, start, end }, i) => {
+    const called = [splitMark(mark).slot, ...namesOf(node)];
+    const is = (pattern) => called.some((n) => pattern.test(n));
+    const role = attr(node, 'role');
+    const has = (...tags) => [node, ...walk(node)].some((n) => tags.includes(n.tag));
+    const foot = node.tag === 'footer' || role === 'contentinfo' ? 1 : is(FOOT) ? 2 : RIGHTS.test(utf8(html.slice(start, end))) ? 3 : 0;
+    if (i >= list.length - 3) offer('footer', mark, foot, true);
+    if (i > 2 || foot === 1 || is(/(^|-)(hero|jumbotron|intro|landing)(-|$)/) || (has('h1') && !has('nav'))) return;
+    offer('header', mark, node.tag === 'header' || role === 'banner' || is(HEAD) ? 1 : node.tag === 'nav' || role === 'navigation' || is(MENU) ? 2 : has('nav') && !has('h1', 'h2') && node.tag !== 'aside' ? 3 : 0);
+  });
+  return new Map(Object.entries(best).map(([role, { mark }]) => [mark, role]));
+}
+
+// A header or footer that a version built anew gets the mark, and with it the number, of the one it replaced. `before` is
+// the page without the marks that were just added, `earlier` the page it was made from.
+export function keepBars(before, after, earlier) {
+  const [then, now] = [earlier, after].map(barsOn);
+  const [had, here] = [before, after].map((html) => new Set(findMarks(html).map((m) => m.mark)));
+  let out = after;
+  for (const role of ['header', 'footer']) {
+    const [gone, mine] = [then, now].map((bars) => [...bars].find(([, r]) => r === role)?.[0]);
+    if (gone && mine && !here.has(gone) && !had.has(mine)) out = out.replace(` data-bv="${mine}"`, ` data-bv="${gone}"`);
+  }
+  return out;
+}
 
 // Marks every section of a page that has no mark yet. `homePage` maps mark -> text of the home page's sections: a
 // header, a footer or a section that is exactly the same there is one shared section, with one number for the site.

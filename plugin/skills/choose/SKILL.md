@@ -17,8 +17,9 @@ In Codex:
 
 1. Be sure which version is meant. "The original" is v1. If "this one" could mean two versions, ask.
 2. Run `bv choose v2`. Only what this version really changed is written to the site.
+   - It checks the version first. If it stops because something is missing, doubled or broken, fix that and run it again. If the user wants it as it is, tell them what is wrong, and add `--anyway` only after they said yes to that.
    - If it stops because a file was edited in both places, do what it prints: bring the site's own change into the version, then run it again with `--merged`. Ask the user if the two changes contradict each other.
 3. If it says that package.json changed, run the project's install command in the site's folder.
-4. Tell the user in a few short lines: which version is now the site, how many files changed, that nothing was committed, and that the other versions are packed away and can be brought back by asking.
+4. Tell the user in a few short lines: which version is now the site, how many files changed, that nothing was committed, and that the other versions are packed away and can be brought back by asking. If it names colors or fonts that the site does not have, tell them that too, and offer to change it.
 
 To bring them back, run `bv restore`. All versions and the bar return, and another one can be chosen.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byUse, decide, questionsFor, readPicks, styleQuestion } from '../scripts/lib/plan.mjs';
+import { baseOf, byUse, decide, questionsFor, readPicks } from '../scripts/lib/plan.mjs';
 import { registerMarks, splitMark } from '../scripts/lib/state.mjs';
 
 const say = (picks) => picks.map((p) => `${p.page} ${p.v} ${p.n}`.trim());
@@ -46,7 +46,7 @@ test('what the user did not mention is asked, never filled in', () => {
   assert.deepEqual(asked.map((q) => q.options.map((o) => o.label)), [
     ['1.4 from v1', '2.4 from v2'], ['Include 3.5', 'Leave it out'], ['v1', 'v2'], // only one section differs on the about page
   ]);
-  for (const q of [...asked, styleQuestion(['v1', 'v2'], versions)]) {
+  for (const q of asked) {
     assert.ok(q.options.length >= 2 && q.options.length <= 4, q.question);
     assert.ok(q.header.length <= 12, q.header);
   }
@@ -67,6 +67,39 @@ test('answers complete the plan', () => {
   assert.equal(rest.open.length, 0);
   assert.equal(rest.decided.get('footer'), 'v1');
   assert.equal(rest.decided.get('pricing'), null); // v1 has none
+});
+
+test('a mix gets the look that most of its sections have', () => {
+  const looks = (own = {}) => new Map(['v1', 'v2', 'v3'].map((id) => [id, own[id] ?? 'v1']));
+  const base = (decided, same = [], own = {}) => baseOf({ decided: new Map(Object.entries(decided)), same }, looks(own));
+  assert.equal(base({ header: 'v2', hero: 'v1', features: 'v1', footer: 'v1' }), 'v1');
+  assert.equal(base({ header: 'v2', hero: 'v2', features: 'v2', footer: 'v1' }), 'v2');
+  assert.equal(base({ header: 'v2', hero: 'v1' }), 'v1'); // a tie goes to the original
+  assert.equal(base({ header: 'v3', hero: 'v2' }, [], { v3: 'v3' }), 'v2');
+  assert.equal(base({ hero: 'v2' }, ['header', 'features', 'footer']), 'v1'); // what is the same everywhere is the site the user has
+  assert.equal(base({ header: 'v2', hero: 'v3', features: 'v1', footer: 'v2' }, [], { v2: 'v2' }), 'v1'); // two and two: v3 looks like the original
+  assert.equal(base({ header: 'v2', hero: 'v2', features: 'v3', footer: 'v1', faq: null }, [], { v2: 'v2', v3: 'v2' }), 'v2'); // three share the look of v2
+  assert.equal(base({ hero: null }), 'v1');
+});
+
+test('a page has one header, whatever a version calls it', () => {
+  const bar = (role) => ({ role, pages: new Set(['']) });
+  const own = (id, looks, bars) => { const v = version(id, looks); return { ...v, bars: new Map(Object.entries(bars).map(([m, role]) => [m, bar(role)])), pages: [{ page: '', marks: Object.keys(looks) }] }; };
+  const numbers = { sections: { '': { header: 1, hero: 2, footer: 3, capsule: 4, foot: 5 } } };
+  const vs = [own('v1', { header: 'a', hero: 'a', footer: 'a' }, { header: 'header', footer: 'footer' }), own('v2', { capsule: 'b', hero: 'b', foot: 'b' }, { capsule: 'header', foot: 'footer' })];
+  const go = (text, more = {}) => decide(numbers, vs, { picks: readPicks(text, ['']), leaveOut: [], pages: {}, rest: null, ...more });
+  const taken = go('2.4', { rest: 'v1' });
+  assert.deepEqual([...taken.decided].sort(), [['capsule', 'v2'], ['foot', null], ['footer', 'v1'], ['header', null], ['hero', 'v1']]);
+  assert.deepEqual([...taken.instead], [['header', 'capsule'], ['foot', 'footer']]);
+  assert.deepEqual(taken.open, []);
+  const both = go('1.1, 2.4, 1.2, 1.3');
+  assert.deepEqual(both.open.map((o) => [o.slot, o.clash]), [['header', true]]);
+  assert.match(questionsFor(both, vs, readPicks('1.1', ['']))?.asked[0].question, /You picked 1\.1 and 2\.4\. Both are the Header section\. Which one\?/);
+  const asked = questionsFor(go('1.2'), vs, readPicks('1.2', [''])).asked;
+  assert.deepEqual(asked.map((q) => q.options.map((o) => o.label)), [['1.1 from v1', '2.4 from v2'], ['1.3 from v1', '2.5 from v2']]); // one question for each, and nobody can end up without
+  // A version that shows both on one page needs both: a header and a menu below it, for example.
+  vs.push(own('v3', { header: 'c', capsule: 'c', hero: 'c', footer: 'c' }, { header: 'header', footer: 'footer' }));
+  assert.deepEqual([...go('2.4', { rest: 'v1' }).instead], [['foot', 'footer']]);
 });
 
 test('a double pick is asked about, also when the rest is settled', () => {

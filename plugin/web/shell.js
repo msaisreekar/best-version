@@ -145,8 +145,8 @@ function show(id) {
 function paintBar() {
   for (const v of state.versions) {
     const { tab, tag } = frames.get(v.id);
-    for (const e of [tab, tag]) e.replaceChildren(make('b', { textContent: v.id }), ...(v.name ? [make('span', { textContent: v.name })] : []));
-    tab.title = v.mix ? `Made from ${describe(v.mix)}` : v.from ? `Made from ${v.from}` : 'How your site was at the start';
+    for (const e of [tab, tag]) e.replaceChildren(make('b', { textContent: v.id }), ...(v.ownLook ? [lookDot(v)] : []), ...(v.name ? [make('span', { textContent: v.name })] : []));
+    tab.title = (v.mix ? `Made from ${describe(v.mix)}` : v.from ? `Made from ${v.from}` : 'How your site was at the start') + (v.ownLook ? `. ${aboutLook(v)}` : '');
     tab.dataset.status = v.status ?? '';
     tab.setAttribute('aria-selected', !showAll && v.id === active);
     tab.tabIndex = v.id === active ? 0 : -1;
@@ -158,6 +158,8 @@ function paintBar() {
   const last = state.versions.at(-1).id;
   $('tip-choose').textContent = `“choose ${last}”`;
 }
+const aboutLook = (v) => (v.ownLook === v.id ? 'It has colors and fonts of its own' : `It has the colors and fonts of ${v.ownLook}`);
+function lookDot(v) { const e = make('i', { className: 'own-look', title: aboutLook(v) }); e.setAttribute('role', 'img'); e.setAttribute('aria-label', aboutLook(v)); return e; }
 const describe = (mix) => Object.entries(mix).filter(([, id]) => id).map(([mark, id]) => full(mark, id)).join(', ');
 
 function setAll(on) { showAll = on; show(active); }
@@ -222,6 +224,7 @@ function paintPanel() {
   $('others').replaceChildren('Also picked: ', ...elsewhere.map(([m, id]) => make('button', { textContent: `${full(m, id)} ${title(split(m)[1])} ×`, title: 'Remove', onclick: () => pick(m, id) })));
   const open = here.filter((m) => !picks[m]).map((m) => title(split(m)[1]));
   $('open').textContent = !chosen.length ? `Sections you do not pick are not guessed. ${who()} asks you about them.` : open.length ? `Not picked on this page: ${open.join(', ')}. ${who()} will ask you about ${open.length > 1 ? 'these' : 'this one'}.` : 'Every section on this page is picked.';
+  $('look').hidden = new Set(Object.values(picks)).size < 2;
   $('sentence').hidden = !chosen.length;
   $('sentence').textContent = sentence();
   $('copy').disabled = $('clear').disabled = !chosen.length;

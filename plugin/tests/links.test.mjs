@@ -30,11 +30,11 @@ test('a menu follows its sections into a mix', () => {
   swap('.best-version/v2/index.html', ['href="#breads"', 'href="#menu"'], ['id="breads" class="breads"', 'id="menu" class="breads"'], ['<h2>Breads', '<h2>All breads'], ['id="café" class="cafe"', 'class="cafe"'], ['Our café', 'The café']);
   // "#login" never led anywhere, so a script handles it. The café has lost its id, which is a mistake in v2 itself.
   const v2 = run('check', 'v2').out;
-  assert.match(v2, /1 to look at\s+Broken link: index\.html -> #caf%C3%A9\. It led to the section Cafe, which has no id here: give it id="café"\s*$/);
+  assert.match(v2, /1 to fix\s+Broken link: index\.html -> #caf%C3%A9\. It led to the section Cafe, which has no id here: give it id="café"\s*Also look at this/);
 
   ok('mix', '--picks', '1.1, 1.2, 2.3, 2.5, 1.6', '--leave-out', '1.4', '--name', 'Best');
   const found = run('check', 'v3').out;
-  assert.match(found, /3 to look at/);
+  assert.match(found, /3 to fix/);
   assert.match(found, /index\.html -> #breads\. It led to the section Breads, which is now #menu$/m);
   assert.match(found, /index\.html -> #prices\. It led to the section Prices, which is not in v3$/m);
   assert.match(found, /index\.html -> #caf%C3%A9\. It led to the section Cafe, which has no id here/);
@@ -42,9 +42,9 @@ test('a menu follows its sections into a mix', () => {
   const v3 = '.best-version/v3/index.html';
   swap(v3, ['href="#breads"', 'href="#menu"'], ['<li><a href="#prices">Prices</a></li>', ''], ['data-bv="cafe" class="cafe"', 'data-bv="cafe" id="café" class="cafe"']);
   swap(v3, ['Log in', 'Sign in']); // any other difference is still reported
-  assert.match(run('check', 'v3').out, /1 to look at\s+Header does not say the same as in v1\. there: <a href="#login">Log in/);
+  assert.match(run('check', 'v3').out, /1 to fix\s+Header does not say the same as in v1\. there: <a href="#login">Log in/);
   swap(v3, ['Sign in', 'Log in'], ['href="#top"', 'href="#menu"']);
-  assert.match(run('check', 'v3').out, /1 to look at\s+Header is not the same as in v1 yet\. there: <a href="#top">/);
+  assert.match(run('check', 'v3').out, /1 to fix\s+Header is not the same as in v1 yet\. there: <a href="#top">/);
   swap(v3, ['<a href="#menu">Top', '<a href="#top">Top']);
   assert.match(ok('check', 'v3'), /no problems/);
 });

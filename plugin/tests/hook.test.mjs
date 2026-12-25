@@ -26,13 +26,26 @@ test('design wishes are recognised', () => {
   for (const p of ['redesign the hero', 'make the hero bolder', 'I want a new footer', 'try a different style', 'can you make another version of this site', 'make it look more modern',
     'change the colors to something warmer', 'add a testimonials section', 'give me a dark theme', 'the header looks boring, make something better', 'create a new hero with video background',
     'i dont like the design, do it in apple style', 'replace the cards with a carousel', 'restyle everything like stripe', 'use a serif font for headings', 'now build v2 with brutalist look',
-    'fix the hero, it looks generic', 'Make the landing page feel premium']) assert.equal(soundsLikeDesign(p), true, p);
+    'fix the hero, it looks generic', 'Make the landing page feel premium',
+    'improve the visual quality', 'make it better', 'make it more dynamic', 'move the hero text to the left and put a mascot on the right', 'polish this page', 'enhance the landing page', 'the pricing cards are boring, do something better',
+    'make it stand out', 'it looks like a template', 'upgrade the homepage', 'rearrange the features section', 'fix the hero, the text should be on the left', 'I don’t like the hero', 'animate the hero', 'make this look nicer',
+    'change this page differently and show me in a different version', 'make the cards pop']) assert.equal(soundsLikeDesign(p), true, p);
 });
 
 test('everything else is left alone', () => {
   for (const p of ['fix the typo in the footer', 'why is the menu not working on mobile?', 'commit this', 'the contact form throws an error', 'what does this script do', 'run the tests', 'deploy to vercel',
     'fix the broken link in the header', 'rename the function', 'thanks!', 'explain how the header works', 'add a unit test for the pricing component', 'push to github',
-    'the phone number is wrong, it should be 555-1234']) assert.equal(soundsLikeDesign(p), false, p);
+    'the phone number is wrong, it should be 555-1234', 'upgrade next to 16', 'improve the performance of the site', 'make the tests better', 'move the script to utils', 'make this function more dynamic', 'refactor the header component',
+    'make the page load faster', 'this is plain html', 'make the error message better', 'the answer should be right', 'go ahead']) assert.equal(soundsLikeDesign(p), false, p);
+});
+
+test('a long text that was pasted does not hold anybody up', () => {
+  const log = 'make the build of every page\n'.repeat(8000);
+  const start = performance.now();
+  soundsLikeDesign(log);
+  assert.equal(soundsLikeDesign(`redesign the hero. This is what I have:\n${log}`), true);
+  assert.equal(soundsLikeDesign(`${log}\nredesign the hero like that`), true);
+  assert.ok(performance.now() - start < 1000);
 });
 
 test('it speaks up in websites only', () => {
@@ -45,6 +58,15 @@ test('it speaks up in websites only', () => {
   assert.equal(note(folder('code', { 'main.py': 'print(1)', 'reports/index.html': html })), '');
   assert.equal(note(folder('empty', { 'notes.txt': '' })), '');
   assert.equal(note(path.join(base, 'plain'), '/help make a new hero'), '');
+});
+
+test('it reminds of the colors and fonts, because a design skill may suggest other ones', () => {
+  assert.match(note(path.join(base, 'plain')), /Unless the user asks for other colors or fonts, the site keeps the ones it has, whatever a design skill suggests/);
+  const versions = (look, current = 'v2') => folder(`versions-${look}-${current}`, { 'index.html': html, '.best-version/state.json': JSON.stringify({ schema: 1, type: 'static', home: 'index.html', current, sections: {}, versions: [{ id: 'v1', name: 'Original', from: null }, { id: 'v2', name: '', from: 'v1', ...(look ? { look } : {}) }, { id: 'v3', name: '', from: 'v2' }] }) });
+  assert.match(note(versions('')), /v2 has the colors and fonts of the site\. Keep them/);
+  assert.match(note(versions('new')), /The user asked for other colors and fonts in v2, so it has its own\. Keep them/);
+  assert.match(note(versions('new', 'v3')), /The user asked for other colors and fonts in v2, and v3 has them as well\. Keep them/); // it was made from v2
+  assert.match(note(versions('same', 'v3')), /v3 has the colors and fonts of the site\. Keep them/);
 });
 
 test("a plugin's own pages are not a website", () => {
