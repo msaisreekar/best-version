@@ -4,29 +4,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { check, combineStatic, loadsOnly, styleGaps } from './lib/combine.mjs';
+import { NO_MARK, NOT_OPENED, check, combineStatic, inWords, loadsOnly, styleGaps } from './lib/combine.mjs';
 import { NoPage, assistant, ensureServer, findServer, reachServer, stopServer } from './lib/client.mjs';
 import { sameLook } from './lib/compare.mjs';
 import { bringBack, compareWithSite, putLive } from './lib/finish.mjs';
-import { compareNeeds, needsOf } from './lib/imports.mjs';
-import { byUse, decide, questionsFor, readPicks, styleQuestion } from './lib/plan.mjs';
+import { compareNeeds, copyName, needsOf } from './lib/imports.mjs';
+import { inWords as paintInWords, foreign, lookChanges, lookLines, lookOf, mixPalette, sameOnceRecolored } from './lib/look.mjs';
+import { baseOf, byUse, decide, questionsFor, readPicks } from './lib/plan.mjs';
 import { markLines } from './lib/marks.mjs';
-import { addLooks, holdsMore, markStatic, marksInOrder, notShown, numberSections, onlyStyleDiffers, scan, stylesClash } from './lib/scan.mjs';
+import { newPaint, review } from './lib/review.mjs';
+import { addLooks, holdsMore, markStatic, marksInOrder, notShown, numberSections, scan } from './lib/scan.mjs';
 import { checkSize, copySite, findSite, hashSite, hideFromGit, listFiles, listPages, outsideImports } from './lib/site.mjs';
-import { DIR, createState, home, label, readJson, readState, splitMark, title, updateState, versionDir, within, writeJson } from './lib/state.mjs';
+import { DIR, createState, home, label, ownLook, readJson, readState, splitMark, title, updateState, versionDir, within, writeJson } from './lib/state.mjs';
 
 const HELP = `Best version
 
   status                          what exists and where to work
   new [--from v1] [--name text]   save a copy to work in, and make it the current one
+      [--new-look]                only if the user asked for other colors or fonts, or a completely different site
       [--marks "hero=file:line"]  Next.js: name the sections first
   open [v2] [--mix] [--browser]   start the switcher and print its address
   sections [v2]                   every section with its number and source line
   use v2 | use all                change which version may be edited
   pick "1.2, 2.3"                 what these numbers settle, and what still has to be asked
-  mix --picks "1.2, 2.3, ..." [--page about=v2|none] [--leave-out "3.4"] [--rest v1] [--style v1|keep] [--name text]
-  check [v4]                      look for missing sections, styles and files
+  mix --picks "1.2, 2.3, ..." [--page about=v2|none] [--leave-out "3.4"] [--rest v1] [--name text]
+      [--style v2|keep]           only if the user asked for it: the colors and fonts of v2, or every section in its own
+  check [v4]                      is anything missing, broken, doubled, or in other colors than the site?
+  look v2 new|same                v2 has colors and fonts of its own, because the user asked for them, or those of the site
   choose v3 [--merged "a, b"]     make a version the real site, pack the others away
+      [--anyway]                  also if the check finds problems
   restore                         bring the packed versions back
   rename v2 "text" | delete v2 | stop | ask on|off
 
@@ -44,11 +50,11 @@ const handOver = (args, root) => `If you may not do that, give the user this com
 let inGit = false;
 const hide = (root) => { if (!hideFromGit(root)) inGit = true; };
 
-const say = (...lines) => console.log(lines.flat().filter((l) => l !== null && l !== undefined).join('\n').replace(/\n{3,}/g, '\n\n'));
+const say = (...lines) => console.log(lines.flat(Infinity).filter((l) => l !== null && l !== undefined).join('\n').replace(/\n{3,}/g, '\n\n'));
 
 // ---------- reading the command ----------
 
-const FLAGS = new Set(['mix', 'browser', 'as-is', 'help']);
+const FLAGS = new Set(['mix', 'browser', 'as-is', 'new-look', 'anyway', 'help']);
 const VALUES = new Set(['dir', 'from', 'name', 'marks', 'picks', 'page', 'leave-out', 'rest', 'style', 'merged']);
 const words = [];
 const opt = {};
@@ -217,13 +223,35 @@ function notMarked(version) {
   return version.pages.flatMap((p) => p.unmarked.map((u) => `  ${(p.page || 'home').padEnd(12)} ${u.tag}  "${u.text}"`));
 }
 
+// Does this version have colors and fonts of its own, other than the version it was made from?
+async function hasOwnLook(root, state, id) {
+  const { look, from } = state.versions.find((v) => v.id === id);
+  if (id === 'v1' || look === 'new' || state.type !== 'static') return id !== 'v1' && look === 'new';
+  const versions = await load(root, state, allIds(state).filter((x) => [id, look, from, 'v1'].includes(x)));
+  return lookOf(readState(root), new Map(versions.map((v) => [v.id, v])), id) === id;
+}
+
+// The question where a new version starts, for when the last one looks completely different from the site.
+function askWhereToStart(state, from, again) {
+  const all = { versions: state.versions.map((v) => (v.id === from ? { ...v, look: 'new' } : v)) }; // also if only its stylesheet says so
+  const last = all.versions.filter((v) => !ownLook(all, v.id)).at(-1)?.id ?? 'v1';
+  const about = (id) => ({ label: id, description: `${state.versions.find((v) => v.id === id).name || `Made from ${state.versions.find((v) => v.id === id).from}`}: ${id === from ? 'colors and fonts of its own' : 'the colors and fonts of the site'}` });
+  const question = { question: `${nameOf(state, from)} has other colors and fonts than the site. Which version should the new one start from?`, header: 'Start from', multiSelect: false, options: [...new Set([last, from, 'v1'])].map(about) };
+  process.exitCode = 1;
+  return say(
+    `No version was made yet. ${assistant() === 'Codex' ? 'Only the user can decide this. Ask in plain text and end your turn there:' : 'Only the user can decide this. Ask with AskUserQuestion:'}`,
+    JSON.stringify(question), `Then run it again with the answer: ${again} --from v1 (or the version they name)`,
+  );
+}
+
 async function newVersion() {
   const site = openSite({ fresh: true });
   const { root, type } = site;
   if (!site.state) begin(site);
   let state = readState(root);
   const from = opt.from ? existing(state, opt.from) : state.current;
-  const again = `new${opt.from ? ` --from ${from}` : ''}${opt.name ? ` --name "${opt.name}"` : ''}`;
+  const again = `new${opt['new-look'] ? ' --new-look' : ''}${opt.from ? ` --from ${from}` : ''}${opt.name ? ` --name "${opt.name}"` : ''}`;
+  if (!opt.from && !opt['new-look'] && await hasOwnLook(root, state, from)) return askWhereToStart(state, from, again);
   const dir = versionDir(root, from);
   const first = !state.numbered;
   if (opt.marks) writeMarks(site, dir, opt.marks);
@@ -250,21 +278,29 @@ async function newVersion() {
     );
   }
   if (first) updateState(root, (s) => { s.numbered = true; });
-  const id = fork(root, type, from, { name: short((opt.name ?? '').trim(), 40) });
+  const id = fork(root, type, from, { name: short((opt.name ?? '').trim(), 40), ...(opt['new-look'] ? { look: 'new' } : {}) });
   const page = await showPage(root, id);
   state = readState(root);
   const copy = { ...version, id, dir: versionDir(root, id) };
+  const own = ownLook(state, id);
   const unread = version.pages.filter((p) => p.problem);
   return say(
     `${nameOf(state, id)} is ready: a copy of ${nameOf(state, from)}.`,
     `Work in:   ${copy.dir}`,
     `Untouched: the site itself${from === 'v1' ? ' and v1' : `, v1 and ${from}`}. Edits there are blocked until the user has chosen.`,
     `Switcher:  ${page}`,
+    '', opt['new-look']
+      ? `A new look, as the user asked for: change these colors and fonts on every page and in every section, not only where it shows first.`
+      : `The colors and fonts of ${own ? `${own}, which the user asked for` : 'the site'}. Keep them, and change only what the user asked for: the layout, the components, the motion. ${id} has to look like the same site${own ? ` as ${own}. Only if the user wants the colors of the site back, run: look ${id} same, and change them on every page` : ''}.`,
+    lookLines(state, version),
     '', `Sections of ${id}. Keep the data-bv marks when you edit. A section you replace keeps its mark, a new kind of section gets a new one.`,
     sectionLines(state, copy, 40),
+    '', `When you are done, run: check ${id}`,
     ...(unread.length ? ['', 'Pages that could not be checked for marks:', ...unread.map((p) => `  ${p.page || 'home'} ${p.problem}`)] : []),
   );
 }
+
+const whoseLook = (state, id) => { const own = ownLook(state, id); return own ? ` (colors and fonts of ${own === id ? 'its own' : own})` : ''; };
 
 async function status() {
   const site = openSite({ fresh: true });
@@ -275,7 +311,7 @@ async function status() {
   const picked = Object.entries(readJson(path.join(home(root), 'picks.json'), {})).filter(([mark]) => numberOf(state, mark));
   return say(
     `Site: ${root} (${kind})`,
-    ...state.versions.map((v) => `  ${v.id}  ${v.name || `made from ${v.from}`}${v.id === state.current ? '   <- current' : ''}`),
+    ...state.versions.map((v) => `  ${v.id}  ${v.name || `made from ${v.from}`}${whoseLook(state, v.id)}${v.id === state.current ? '   <- current' : ''}`),
     state.unlocked ? 'Editing: every version is unlocked' : `Editing: ${versionDir(root, state.current)}`,
     `Switcher: ${server ? link(server.port) : cutOff ? `out of reach from inside this sandbox. Run "open" ${outside()}` : 'not running ("open" starts it)'}`,
     picked.length ? `Picked in the switcher: ${picked.map(([mark, id]) => labelOf(state, id, mark)).join(', ')}` : null,
@@ -344,40 +380,53 @@ async function makePlan(root) {
   for (const v of versions) addLooks(state, v);
   const given = readGiven(state);
   const plan = decide(state, versions, given);
-  given.style = opt.style;
   const byId = new Map(versions.map((v) => [v.id, v]));
   const used = byUse(plan.decided);
-  let base = used[0] ?? state.versions[0].id;
-  let clash = used.length > 1 && !opt.style && stylesClash(state, byId, plan.decided, base);
-  const lost = new Map(used.map((id) => [id, [...plan.decided].filter(([m, from]) => from && from !== id && onlyStyleDiffers(byId.get(from), byId.get(id), m)).map(([m, from]) => labelOf(state, from, m))]));
   const style = opt.style?.trim().toLowerCase();
-  if (style && style !== 'keep') { base = existing(state, style); clash = false; }
-  return { state, versions, byId, given, plan, used, base, clash, lost, style };
+  const base = style && style !== 'keep' ? existing(state, style) : baseOf(plan, new Map(versions.map((v) => [v.id, lookOf(state, byId, v.id)])));
+  const home = byId.get(base);
+  const { owner, palette } = style === 'keep' ? {} : mixPalette(state, byId, home, Object.fromEntries(plan.decided), Boolean(style));
+  const picked = [...plan.decided].filter(([, id]) => id && id !== base);
+  const again = palette ? picked.filter(([mark, id]) => home.has.has(mark) && sameOnceRecolored(byId.get(id), home, mark, palette)).map(([mark]) => mark) : [];
+  // The colors and fonts that a section has to give up when it moves to this version
+  const strange = new Map(palette ? picked.filter(([mark]) => !again.includes(mark)).map(([mark, id]) => [mark, foreign(byId.get(id), mark, palette, home)]).filter(([, list]) => list.length) : []);
+  return { state, versions, byId, given, plan, used, base, style, owner, palette, again, strange };
 }
 
-function planLines({ state, versions, given, plan, used, clash, lost }) {
+// Whose colors and fonts the mix gets, and what that means for the sections of other versions.
+function lookOfMix({ state, byId, plan, used, base, style, owner, again, strange }) {
+  if (used.every((id) => id === base)) return [];
+  if (style === 'keep') return ['Look: every section keeps its own colors and fonts, because the user asked for that.'];
+  const back = again.map((mark) => `${labelOf(state, plan.decided.get(mark), mark)} differs from ${labelOf(state, base, mark)} only in its colors or fonts, so with those of ${base} it is ${labelOf(state, base, mark)} again`);
+  return [
+    `Look: everything gets the colors and fonts of ${owner.id}, ${style ? 'because the user asked for that' : 'because most sections have them'}.`,
+    ...[...strange].map(([mark, list]) => `  ${labelOf(state, plan.decided.get(mark), mark)} ${nameOfMark(mark)} keeps its layout and gives up ${paintInWords(byId.get(plan.decided.get(mark)), list)}`),
+    ...(back.length ? [`  Tell the user: ${back.join('. ')}.`] : []),
+  ];
+}
+
+function planLines(made) {
+  const { state, versions, given, plan } = made;
   const lines = [];
   const kept = [...plan.decided].filter(([, id]) => id);
-  const out = [...plan.pagesOut.map((p) => `the whole ${p} page`), ...[...plan.decided].filter(([mark, id]) => !id && !plan.pagesOut.includes(splitMark(mark).page)).map(([mark]) => nameOfMark(mark))];
+  const out = [...plan.pagesOut.map((p) => `the whole ${p} page`), ...[...plan.decided].filter(([mark, id]) => !id && !plan.instead.has(mark) && !plan.pagesOut.includes(splitMark(mark).page)).map(([mark]) => nameOfMark(mark))];
   if (kept.length) lines.push('Settled:', ...kept.map(([mark, id]) => `  ${labelOf(state, id, mark).padEnd(12)} ${nameOfMark(mark)} from ${id}`));
   if (out.length) lines.push(`Left out: ${out.join(', ')}`);
+  for (const [mark, next] of plan.instead) lines.push(`${nameOfMark(next)} from ${plan.decided.get(next)} takes the place of ${nameOfMark(mark)}, because a page has one of them.`);
   if (plan.same.length) lines.push(`Same in every version, so no choice needed (tell the user): ${plan.same.map((m) => `${nameOfMark(m)} (.${numberOf(state, m)})`).join(', ')}`);
   if (plan.problems.length) lines.push('Problems:', ...plan.problems.map((p) => `  ${p}`));
   const missing = versions.flatMap((v) => (notMarked(v).length ? [`  ${v.id}:`, ...notMarked(v)] : []));
   if (missing.length) lines.push('Parts without a mark, which cannot be picked. Add data-bv="name" to them first:', ...missing);
   const { first, asked, byPage, bySection } = questionsFor(plan, versions, given.picks);
-  const style = clash ? styleQuestion(used, versions, lost) : null;
-  const together = used.length > 1 && !clash && !given.style ? 'Style: these versions go together, so there is no question about it.' : null;
-  if (!asked.length && !style) return [...lines, together, 'Nothing left to ask.'];
+  if (!asked.length) return [...lines, ...(plan.problems.length ? [] : lookOfMix(made)), 'Nothing left to ask.'];
   lines.push('', assistant() === 'Codex'
     ? 'Only the user can decide these, so nothing can be mixed before they have answered. Ask for all of them in one plain-text message that names each section with its possible answers, and end your turn there:'
     : 'Only the user can decide these. Ask with AskUserQuestion, at most 4 questions per call:');
   if (first) lines.push(JSON.stringify(first), 'If they want to choose one by one:');
   lines.push(...asked.map((q) => JSON.stringify(q)));
-  if (style) lines.push(JSON.stringify(style));
   if (byPage.length) lines.push('Only if they want to decide page by page:', ...byPage.map((q) => JSON.stringify(q)));
   if (bySection.length) lines.push('Only if they want to decide a page section by section:', ...bySection.map((q) => JSON.stringify(q)));
-  lines.push('', together, `Then: mix --picks "every settled number" plus, as answered, --page about=v2 (or about=none for a page that is left out), --leave-out "3.4"${style ? ', --style v1 or --style keep' : ''}, and --rest v1 only if the user said so.`);
+  lines.push('', 'Then: mix --picks "every settled number" plus, as answered, --page about=v2 (or about=none for a page that is left out), --leave-out "3.4", and --rest v1 only if the user said so.');
   return lines;
 }
 
@@ -387,20 +436,19 @@ async function pick() {
 }
 
 // Next.js: what the section or page at these places needs besides its own markup. Files that are not there yet, and
-// pictures, are copied here. Code that exists with other content is left to the assistant, because it depends on the style
-// that was chosen.
-function bringAlong(from, places, dir, id, here, follow) {
+// pictures, are copied here. Code that exists with other content has to come under another name, or the section would lose
+// its layout. With `recolor`, it takes on the colors and fonts of the site.
+function bringAlong(from, places, dir, id, here, recolor) {
   const needs = places.map((p) => needsOf(from.dir, p, !p.whole && holdsMore(from, p.file)));
   const { missing, differs, packages } = compareNeeds({ files: [...new Set(needs.flatMap((n) => n.files))], packages: [...new Set(needs.flatMap((n) => n.packages))] }, from.dir, dir);
   const copy = (file, as = file) => { fs.mkdirSync(path.dirname(path.join(dir, as)), { recursive: true }); fs.copyFileSync(path.join(from.dir, file), path.join(dir, as)); return as; };
-  const rename = (file) => file.replace(/(\.\w+)$/, `-${from.id}$1`);
   const url = (file) => file.replace(/^public/, '');
   const pictures = differs.filter((f) => f.startsWith('public/'));
   const code = differs.filter((f) => !f.startsWith('public/') && !here.some((p) => p.file === f));
   return [
     missing.length ? `copied along: ${missing.map((f) => copy(f)).join(', ')}` : null,
-    ...pictures.map((f) => `copied along: ${url(copy(f, rename(f)))}. Use it instead of ${url(f)}, which is another picture here`),
-    ...code.map((f) => (follow ? `${f} is different here: use the one of ${id}` : `it uses ${f}, which is different here: copy that one as ${rename(f)} and import it from there`)),
+    ...pictures.map((f) => `copied along: ${url(copy(f, copyName(f, from.id)))}. Use it instead of ${url(f)}, which is another picture here`),
+    ...code.map((f) => `it uses ${f}, which is different here: copy that one as ${copyName(f, from.id)} and import it from there${recolor ? '. Then give the copy the colors and fonts of the site' : ''}`),
     packages.length ? `it needs these packages, install them in the folder of ${id}: ${packages.join(' ')}` : null,
   ].filter(Boolean);
 }
@@ -415,14 +463,21 @@ function pageFiles(version, file) {
 async function mix() {
   const { root } = openSite();
   const made = await makePlan(root);
-  const { state, byId, plan, base, clash, style } = made;
-  if (plan.open.length || plan.problems.length || clash || !plan.decided.size) {
+  const { state, byId, plan, base, style, palette, again, strange } = made;
+  if (plan.open.length || plan.problems.length || !plan.decided.size) {
     say('Nothing was mixed yet.', '', planLines(made));
     process.exitCode = 1;
     return;
   }
+  const look = lookOfMix(made);
+  for (const mark of again) plan.decided.set(mark, base);
+  if (again.length && !plan.pagesOut.length && [...plan.decided].every(([mark, from]) => from === base || (from ? sameLook(byId.get(base), byId.get(from), mark) : !byId.get(base).has.has(mark)))) {
+    say(`Nothing was mixed, because the result would be ${base} again.`, '', look, 'If they do want those colors, ask for which part. "--style v2" gives the whole page the ones of v2, and "--style keep" leaves every section its own.');
+    process.exitCode = 1;
+    return;
+  }
   const settled = Object.fromEntries(plan.decided);
-  const id = fork(root, state.type, base, { name: short((opt.name ?? `Mix of ${made.used.join(', ')}`).trim(), 40), mix: settled, style: style ?? 'keep' });
+  const id = fork(root, state.type, base, { name: short((opt.name ?? `Mix of ${made.used.join(', ')}`).trim(), 40), mix: settled, style: style === 'keep' ? 'keep' : base, ...(style ? { asked: true } : {}) });
   fs.rmSync(path.join(home(root), 'picks.json'), { force: true });
   const dir = versionDir(root, id);
   const lines = [`${nameOf(readState(root), id)} is made, starting as a copy of ${base}. All earlier versions are unchanged.`, `Work in: ${dir}`, ''];
@@ -440,13 +495,13 @@ async function mix() {
   const page = await showPage(root, id);
   let target;
   if (state.type === 'static') {
-    const log = combineStatic(byId, base, dir, wanted, plan.pagesOut);
+    const log = combineStatic(byId, base, dir, wanted, plan.pagesOut, plan.instead);
     target = await scan(root, readState(root), id);
     const byMark = new Map();
     for (const m of log.moved) byMark.set(m.mark, [...(byMark.get(m.mark) ?? []), m]);
     if (byMark.size) lines.push('These sections were moved in for you, markup only:');
     for (const [mark, moves] of byMark) {
-      const how = moves[0].how === 'replaced' ? 'replaced' : moves[0].after ? `new, after ${nameOfMark(moves[0].after)}` : moves[0].before ? `new, before ${nameOfMark(moves[0].before)}` : 'new, at the end: check its place';
+      const how = moves[0].how === 'replaced' ? 'replaced' : moves[0].how === 'instead' ? `in the place of ${nameOfMark(moves[0].of)},` : moves[0].after ? `new, after ${nameOfMark(moves[0].after)}` : moves[0].before ? `new, before ${nameOfMark(moves[0].before)}` : 'new, at the end: check its place';
       const lent = moves.filter((m) => m.lentBy);
       lines.push(`  ${labelOf(state, moves[0].from, mark).padEnd(12)} ${nameOfMark(mark)}: ${how} in ${moves.map((m) => m.file).join(', ')}`);
       if (lent.length) lines.push(`               ${moves[0].from} has no ${lent.map((m) => m.file).join(', ')}, so there it is the one of ${lent[0].lentBy}: check which menu item is highlighted`);
@@ -462,7 +517,7 @@ async function mix() {
       const file = from && !added.has(page) && !byId.get(base).pages.some((p) => p.page === page) && byId.get(from).pages.find((p) => p.page === page)?.file;
       if (!file) continue;
       added.set(page, from);
-      lines.push(`Page added from ${from}: ${file}`, ...bringAlong(byId.get(from), pageFiles(byId.get(from), file).map((f) => ({ file: f, index: 0, alone: true, whole: true })), dir, id, [], style && style !== 'keep').map((l) => `               ${l}`), '');
+      lines.push(`Page added from ${from}: ${file}`, ...bringAlong(byId.get(from), pageFiles(byId.get(from), file).map((f) => ({ file: f, index: 0, alone: true, whole: true })), dir, id, [], [...strange.keys()].some((m) => splitMark(m).page === page)).map((l) => `               ${l}`), '');
     }
     target = await scan(root, readState(root), id, (await ensureServer(root)).ports);
     const todo = others.filter(([mark, from]) => { const { page } = splitMark(mark); return !plan.pagesOut.includes(page) && !(from && added.get(page) === from); });
@@ -470,22 +525,27 @@ async function mix() {
     for (const [mark, from] of todo) {
       const there = target.places.get(mark) ?? [];
       const here = there.map((p) => `${p.file}:${p.line}`).join(', ');
-      if (!from) { if (here) lines.push(`  take out     ${nameOfMark(mark)}: ${here}`); continue; }
+      if (!from) { if (here && !plan.instead.has(mark)) lines.push(`  take out     ${nameOfMark(mark)}: ${here}`); continue; }
+      const old = [...plan.instead].filter(([, next]) => next === mark).flatMap(([gone]) => (target.places.get(gone) ?? []).map((p) => `${p.file}:${p.line} (${nameOfMark(gone)})`)).join(', ');
       const order = marksInOrder(byId.get(from));
       const before = order.slice(0, order.indexOf(mark)).reverse().find((m) => target.has.has(m));
       lines.push(`  ${labelOf(state, from, mark).padEnd(12)} ${nameOfMark(mark)}: from ${(byId.get(from).places.get(mark) ?? []).map((p) => `${path.posix.join(DIR, from, p.file)}:${p.line}`).join(', ')}`);
-      lines.push(`               ${here ? `replaces ${here}` : `new here${before ? `, goes after ${nameOfMark(before)}` : ', goes first'}`}`);
-      lines.push(...bringAlong(byId.get(from), byId.get(from).places.get(mark) ?? [], dir, id, there, style && style !== 'keep').map((l) => `               ${l}`));
+      lines.push(`               ${here || old ? `replaces ${here || old}` : `new here${before ? `, goes after ${nameOfMark(before)}` : ', goes first'}`}`);
+      lines.push(...bringAlong(byId.get(from), byId.get(from).places.get(mark) ?? [], dir, id, there, strange.has(mark)).map((l) => `               ${l}`));
     }
   }
   const moved = others.filter(([, from]) => from);
   if (moved.length) {
-    lines.push('', style && style !== 'keep' ? `Style: everything follows ${base}.` : `Style: ${style ? '' : 'these versions go together, so '}every section keeps its own look, exactly as in its version.`);
+    lines.push('', look, style === 'keep' ? null : ['What to use:', ...lookLines(state, byId.get(base), palette)], `Bring along for each section${strange.size ? ', but only its layout, shape, sizes and motion where it gives up colors or fonts' : ''}:`);
+    const before = lines.length;
     for (const [mark, from] of moved) {
-      const { missing, differs } = styleGaps(state, byId.get(from), target, mark);
-      if (missing.length) lines.push(`  ${nameOfMark(mark)}: styled in ${from} but not here yet: ${missing.join(' ')}`);
-      if (differs.length) lines.push(`  ${nameOfMark(mark)}: styled differently in ${from} and here: ${differs.join(' ')}`);
+      const { missing, differs, needs, other } = styleGaps(state, byId.get(from), target, mark, strange.has(mark));
+      if (missing.length) lines.push(`  ${nameOfMark(mark)}: styled in ${from} but not here yet: ${inWords(missing)}`);
+      if (differs.length) lines.push(`  ${nameOfMark(mark)}: styled differently in ${from} and here: ${inWords(differs)}`);
+      if (needs.length) lines.push(`  ${nameOfMark(mark)}: defined in ${from} but not here: ${needs.join(', ')}`);
+      if (other.length) lines.push(`  ${nameOfMark(mark)}: something else in ${from} and here: ${other.map((x) => (x[0] === '-' ? `${x} (${byId.get(from).defines.get(x).join(' or ')} there, ${target.defines.get(x).join(' or ')} here)` : x)).join(', ')}. Set it for this section only`);
     }
+    if (lines.length === before) lines.push('  nothing, their styles are here already');
     for (const from of new Set(moved.map(([, f]) => f))) {
       const loads = loadsOnly(byId.get(from), target);
       if (loads.length) lines.push(`  ${from} loads files that ${id} does not: ${loads.join(', ')}`);
@@ -494,25 +554,52 @@ async function mix() {
   say(lines, '', `Finish the work above, then run: check ${id}`, `Switcher: ${page}`);
 }
 
+// Reads a version with everything it was made from, up to the original, and checks it.
+async function examine(root, state, id) {
+  const ids = [id];
+  for (const at of ids) { // grows on the way
+    const { from, look: shared, mix: parts } = state.versions.find((v) => v.id === at);
+    for (const x of [from, shared, ...(at === id ? Object.values(parts ?? {}) : []), 'v1']) if (x && !ids.includes(x) && state.versions.some((v) => v.id === x)) ids.push(x);
+  }
+  const [version, ...sources] = await load(root, state, ids);
+  const now = readState(root);
+  const entry = now.versions.find((v) => v.id === id);
+  return { now, entry, version, sources, problems: check(now, version, sources, entry, nameOfMark) };
+}
+
 async function checkVersion() {
   const { root, state } = openSite();
   const id = words[0] ? existing(state, words[0]) : state.current;
-  const entry = state.versions.find((v) => v.id === id);
-  const others = entry.mix ? [...new Set([entry.from, ...Object.values(entry.mix)])] : [entry.from];
-  const ids = [id, ...others.filter((x) => x && x !== id && state.versions.some((v) => v.id === x))];
-  const [version, ...sources] = await load(root, state, ids);
-  const now = readState(root);
-  const problems = check(now, version, sources, entry, nameOfMark);
-  const parent = sources.find((s) => s.id === entry.from);
-  const added = parent && !entry.mix ? marksInOrder(version).filter((m) => !parent.has.has(m)) : [];
-  const news = added.length ? `New sections: ${added.map((m) => `${labelOf(now, id, m)} ${nameOfMark(m)}`).join(', ')}` : null;
-  if (!problems.length) {
-    if (entry.mix && !entry.checked) updateState(root, (s) => { s.versions.find((v) => v.id === id).checked = true; });
-    return say(`${nameOf(state, id)}: no problems found.`, news);
+  const { now, entry, version, sources, problems } = await examine(root, state, id);
+  const [parent, site] = [entry.from, 'v1'].map((x) => sources.find((s) => s.id === x));
+  let changed = parent && entry.look !== 'new' ? lookChanges(now, entry.look === 'same' ? site : parent, version) : [];
+  if (changed.length && parent !== site && !lookChanges(now, site, version).length) { // the layout of another look, in the colors of the site
+    updateState(root, (s) => { s.versions.find((v) => v.id === id).look = 'same'; });
+    [entry.look, changed] = ['same', []];
   }
-  say(`${nameOf(state, id)}: ${problems.length} to look at`, problems.map((p) => `  ${p}`), news);
-  process.exitCode = 1;
-  return undefined;
+  if (changed.length) problems.push(`The colors or fonts of the whole site changed: ${changed.join('; ')}. Put them back. Only if the user asked for other ones, run: look ${id} new${ownLook(now, id) ? `. If they asked for those of the site, run: look ${id} same` : ''}`);
+  const notes = review(now, version, sources, entry, nameOfMark);
+  const added = parent && !entry.mix ? marksInOrder(version).filter((m) => !parent.has.has(m)) : [];
+  if (!problems.length && entry.mix && !entry.checked) updateState(root, (s) => { s.versions.find((v) => v.id === id).checked = true; });
+  if (problems.length) process.exitCode = 1;
+  say(
+    `${nameOf(state, id)}: ${problems.length ? `${problems.length} to fix` : notes.length ? `nothing is missing or broken. ${notes.length === 1 ? 'One thing' : `${notes.length} things`} to look at before the user sees it:` : 'no problems found.'}`, problems.map((p) => `  ${p}`),
+    problems.length && notes.length ? 'Also look at this before the user sees it:' : null, notes.map((n) => `  ${n}`),
+    added.length ? `Numbers of the new sections: ${added.map((m) => `${labelOf(now, id, m)} ${nameOfMark(m)}`).join(', ')}` : null,
+    problems.length || !parent ? null : 'Then open every page that changed and look at it from top to bottom, at desktop width and at phone width (about 390 px).',
+  );
+}
+
+async function look() {
+  const { root, state } = openSite();
+  const id = existing(state, words[0]);
+  if (id === 'v1') throw new Stop('v1 is the original, so its colors and fonts are those of the site.');
+  if (!['new', 'same'].includes(words[1])) throw new Stop(`Write "look ${id} new" or "look ${id} same".`);
+  updateState(root, (s) => { s.versions.find((v) => v.id === id).look = words[1]; });
+  if (await reachServer(root)) await ensureServer(root);
+  say(words[1] === 'new'
+    ? `${nameOf(state, id)} now has colors and fonts of its own. They have to be on every page and in every section. A section picked from it for a mix takes on those of the other sections.`
+    : `${nameOf(state, id)} is meant to have the colors and fonts of the site again, on every page. "check ${id}" says what is still different.`);
 }
 
 // ---------- choosing ----------
@@ -520,6 +607,28 @@ async function checkVersion() {
 async function choose() {
   const { root, state } = openSite();
   const id = existing(state, words[0]);
+  let unchecked = null;
+  let paint = [];
+  if (id !== 'v1') {
+    let problems = [];
+    try {
+      const found = await examine(root, state, id);
+      problems = found.problems;
+      paint = newPaint(found.now, found.version, found.sources, found.entry, nameOfMark).strange;
+    } catch (e) {
+      if (!(e instanceof NoPage)) throw e;
+      unchecked = `${id} could not be checked before, because its pages are out of reach from here.`;
+    }
+    if (problems[0]?.startsWith(NOT_OPENED)) unchecked = `${id} could not be checked before, because none of its pages can be opened here. The same goes for the original.`;
+    const unfinished = unchecked || opt.anyway ? [] : problems.filter((p) => !p.startsWith(NO_MARK));
+    if (unfinished.length) {
+      process.exitCode = 1;
+      return say(
+        `Nothing was changed. ${nameOf(state, id)} is not finished:`, unfinished.map((p) => `  ${p}`),
+        '', `Fix this first, then run it again. Or tell the user what is wrong, and only if they want it like this: choose ${id} --anyway`,
+      );
+    }
+  }
   const plan = compareWithSite(root, state, id, new Set(list(opt.merged)));
   if (plan.conflicts.length) {
     process.exitCode = 1;
@@ -532,9 +641,10 @@ async function choose() {
   await stopServer(root, nameOf(state, id));
   const { archive, packages, marksLeft } = putLive(root, state, id, plan);
   return say(
-    `${nameOf(state, id)} is now the site. ${plan.write.length + plan.remove.length ? '' : 'Its files were already the same, so nothing had to change.'}`.trim(),
+    unchecked, `${nameOf(state, id)} is now the site. ${plan.write.length + plan.remove.length ? '' : 'Its files were already the same, so nothing had to change.'}`.trim(),
     ...plan.write.map((f) => `  ${plan.isNew.has(f) ? 'added  ' : 'changed'} ${f}`), ...plan.remove.map((f) => `  removed ${f}`),
     ...plan.secrets.map((f) => `  kept    ${f} as it was. ${id} had another one, which is packed with the versions. Tell the user if the site needs something from it`),
+    paint.length ? `Not among the colors and fonts of the site: ${paint.join('; ')}. Tell the user, and offer to change that, unless they asked for it.` : null,
     'The version bar, the number labels and the copies are gone.',
     `All versions are packed in ${within(root, archive)}. "restore" brings them back.`,
     marksLeft.length ? `Section marks are still in: ${marksLeft.join(', ')}. Remove every data-bv="..." there.` : null,
@@ -574,7 +684,10 @@ async function remove() {
   if (id === 'v1') throw new Stop('v1 is the original and stays until a version is chosen.');
   const server = await reachServer(root);
   updateState(root, (s) => {
+    let own = ownLook(s, id);
+    if (own === id) own = 'new';
     s.versions = s.versions.filter((v) => v.id !== id);
+    if (own) for (const v of s.versions) if (v.look === id || (v.from === id && !v.look)) { v.look = own; if (own === 'new') own = v.id; } // they keep its colors and fonts
     if (s.current === id) s.current = s.versions.at(-1).id;
   });
   const picksFile = path.join(home(root), 'picks.json');
@@ -598,7 +711,7 @@ function ask() {
 
 // ---------- run ----------
 
-const COMMANDS = { status, new: newVersion, open, sections, use, pick, mix, check: checkVersion, choose, restore, rename, delete: remove, stop, ask };
+const COMMANDS = { status, new: newVersion, open, sections, use, pick, mix, check: checkVersion, look, choose, restore, rename, delete: remove, stop, ask };
 
 try {
   readArgs(process.argv.slice(2));

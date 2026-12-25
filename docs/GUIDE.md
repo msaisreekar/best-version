@@ -98,6 +98,7 @@ Just talk to Claude or Codex in your website's folder.
 |---|---|
 | "make the hero bolder" | The question: new version, or change the current one? |
 | "another version, from the original" | A new version that starts from v1 |
+| "another version, in dark green" | A new version with other colors, on every page |
 | "show me the versions" | Opens the page with the version bar |
 | "I want 1.2, 2.3, 3.4" | Mixes these sections into a new version |
 | "choose v3" | v3 becomes your website, the others are packed away |
@@ -114,6 +115,14 @@ You can also call it by name:
 
 The plugin only speaks up for design changes in a website that already exists. It stays quiet for typos, bug fixes and brand new sites. To turn the offers off in one project, say "stop offering versions here".
 
+### Same website, other design
+
+A new version keeps the colors and fonts of your website. What changes is the layout, the components and the motion, and only in the part you asked about. So the versions go together, and you can take a section from any of them.
+
+For other colors or fonts, just ask: "another version, in dark green". That version gets them on every page, and a dot in two colors marks it in the bar, and also the versions made from it. If you ask for one more version after that, you are asked which one it should start from.
+
+Before you see a new version, Claude or Codex looks for colors your site does not have, for sections that changed although you did not ask for it, and at how it looks on a phone. A picture that does not go with the page is not changed without asking: you are told.
+
 ### The version bar
 
 - Click **v1**, **v2**, **v3**, or press `1`, `2`, `3`. You stay on the same page, at the same spot.
@@ -127,14 +136,15 @@ In `2.3`, the 2 is the version and the 3 is the section. So `1.2, 2.3, 3.4` mean
 
 - Mixing works as soon as there are two versions.
 - **Sections you do not mention are never guessed.** You are asked which version each one should come from. Sections that are the same in every version are not asked about.
-- If the versions have different styles, you are also asked whether one style should cover the whole page or each section keeps its own look.
+- **A mix has one set of colors and fonts:** those that most of its sections have. If there is a tie, it is the ones of your original site. A section from another version keeps its layout and shape, and takes on these colors. If you want it differently, say so: "use the colors of v2" or "let every section keep its own colors".
+- **One header, one footer, everything in its place.** A mix is checked before you see it: no section missing, doubled or in the wrong order, no link that leads nowhere, and no color that does not belong. The header still counts as the header if a version built it in another way.
 - A mix is always saved as a new version. Nothing you mixed from is changed.
 - A section keeps its number, also when others are added or removed.
 
 ## Good to know
 
 - **Where things are.** Versions live in `.best-version/` inside your project, each one a full copy. Git ignores that folder. Other tools do not know about it, so leave `.best-version` out when you upload the project folder by hand or deploy it with a command such as `vercel`.
-- **Your real website does not change** until you choose a version. Then only the files that this version changed are written, and nothing is committed for you. If you edited the same file yourself in the meantime, it stops and says so instead of overwriting it.
+- **Your real website does not change** until you choose a version. If that version is not finished, you are told first, and if it brings a color that your site did not have, you are told as well. Then only the files that this version changed are written, and nothing is committed for you. If you edited the same file yourself in the meantime, it stops and says so instead of overwriting it.
 - **Permission questions.** Claude Code and Codex may ask before they run the plugin's command (`node .../bv.mjs`). That is the command that makes, shows and mixes the versions.
 - **Secrets.** Files such as `.env.local` are shared by all versions, not copied. If one is made for a single version, it goes along when you choose that version.
 - **Your own server.** The version page runs its own servers, only on your computer. It does not touch the one you may have running.

@@ -1,6 +1,6 @@
 // Turns "I want 1.2, 2.3 and 3.4" into a complete plan, and works out what still has to be asked.
 import { sameLook } from './compare.mjs';
-import { joinMark, label, title } from './state.mjs';
+import { joinMark, label, splitMark, title } from './state.mjs';
 
 const plain = (s) => s.toLowerCase().replace(/[-_/\s]+/g, ' ').trim();
 
@@ -18,9 +18,10 @@ export function readPicks(text, pages) {
 }
 
 /*
-  versions: [{ id, name, pages: [{ page }], has: Set(marks), looks: Map(mark -> { on: { page: look } }) }]
+  versions: [{ id, name, pages: [{ page }], has: Set(marks), looks: Map(mark -> { on: { page: look } }), bars }]
   given:    { picks, leaveOut, pages: { about: 'v2', pricing: null }, rest: 'v1' }   null: without this page
-  Returns   { decided: Map(mark -> id | null), pagesOut: [pages], same: [marks], open: [items], problems: [text] }
+  Returns   { decided: Map(mark -> id | null), pagesOut: [pages], same: [marks], open: [items], problems: [text],
+              instead: Map(mark -> the one that takes its place) }
 */
 const hasPage = (version, page) => version.pages.some((p) => p.page === page);
 
@@ -34,8 +35,24 @@ function groupBy(versions, alike) {
   return groups.map((g) => ({ ids: g.map((v) => v.id) }));
 }
 
+// A version can have its header under another name than the others: a <nav> instead of the <header>, for example. A page has
+// one header and one footer, so these are the same choice, unless a version shows both on one page.
+// Returns mark -> { role: 'header' or 'footer', others: [marks] }
+export function sameBar(versions) {
+  const bars = versions.flatMap((v) => [...(v.bars ?? [])].map(([mark, bar]) => ({ mark, ...bar })));
+  const together = (a, b) => versions.some((v) => v.pages.some((p) => p.marks?.includes(a) && p.marks.includes(b)));
+  const found = new Map();
+  for (const a of bars) for (const b of bars) {
+    if (a.mark === b.mark || a.role !== b.role || splitMark(a.mark).page !== splitMark(b.mark).page || ![...a.pages].some((p) => b.pages.has(p)) || together(a.mark, b.mark)) continue;
+    const { others } = found.get(a.mark) ?? found.set(a.mark, { role: a.role, others: [] }).get(a.mark);
+    if (!others.includes(b.mark)) others.push(b.mark);
+  }
+  return found;
+}
+
 export function decide(state, versions, given) {
   const decided = new Map();
+  const bars = sameBar(versions);
   const problems = [];
   const clashes = new Map();
   const byId = new Map(versions.map((v) => [v.id, v]));
@@ -54,7 +71,9 @@ export function decide(state, versions, given) {
     if (decided.has(mark) && decided.get(mark) !== p.v) clashes.set(mark, [...(clashes.get(mark) ?? [decided.get(mark)]), p.v]);
     else decided.set(mark, p.v);
   }
+  for (const [mark, id] of [...decided]) if (!clashes.has(mark) && bars.get(mark)?.others.some((m) => decided.has(m))) clashes.set(mark, [id]);
   for (const mark of clashes.keys()) decided.delete(mark);
+  for (const mark of [...decided.keys()]) for (const other of bars.get(mark)?.others ?? []) decided.set(other, null);
   for (const p of given.leaveOut ?? []) { const mark = find(p); if (mark) decided.set(mark, null); }
   for (const [page, id] of Object.entries(given.pages ?? {})) {
     if (!state.sections[page]) { problems.push(`There is no page called "${page}". Pages: ${Object.keys(state.sections).map((p) => p || 'home').join(', ')}.`); continue; }
@@ -69,17 +88,28 @@ export function decide(state, versions, given) {
 
   const same = [];
   const open = [];
+  const asked = new Set();
+  const numbered = (group, mark) => ({ ...group, mark, n: state.sections[splitMark(mark).page][splitMark(mark).slot] });
   for (const page of Object.keys(state.sections)) {
     for (const [slot, n] of Object.entries(state.sections[page]).sort((a, b) => a[1] - b[1])) {
       const mark = joinMark(page, slot);
       const having = versions.filter((v) => v.has.has(mark));
-      if (!having.length || decided.has(mark)) continue;
+      if (!having.length || decided.has(mark) || asked.has(mark)) continue;
+      const bar = bars.get(mark);
+      const all = [mark, ...(bar?.others ?? []).filter((m) => !decided.has(m) && versions.some((v) => v.has.has(m)))];
+      const twice = all.some((m) => clashes.has(m));
+      if (all.length > 1 && (twice || !given.rest)) { // one question for the header, whatever each version calls it
+        const groups = all.flatMap((m) => (twice ? (clashes.get(m) ?? []).map((id) => ({ ids: [id] })) : groupBy(versions.filter((v) => v.has.has(m)), (v, w) => sameLook(v, w, m))).map((g) => numbered(g, m)));
+        open.push({ mark, marks: all, page, slot: bar.role, n, groups, canSkip: !twice && versions.some((v) => !all.some((m) => v.has.has(m))), clash: twice });
+        for (const m of all) asked.add(m);
+        continue;
+      }
       const groups = groupBy(having, (v, w) => sameLook(v, w, mark));
       const everywhere = having.length === versions.length;
       if (everywhere && groups.length === 1 && !clashes.has(mark)) { same.push(mark); continue; }
       if (given.rest && byId.has(given.rest) && !clashes.has(mark)) { decided.set(mark, byId.get(given.rest).has.has(mark) ? given.rest : null); continue; }
       const picked = clashes.get(mark);
-      open.push({ mark, page, slot, n, groups: picked ? picked.map((id) => ({ ids: [id] })) : groups, canSkip: !everywhere && !picked, clash: Boolean(picked) });
+      open.push({ mark, marks: [mark], page, slot, n, groups: picked ? picked.map((id) => ({ ids: [id] })) : groups, canSkip: !everywhere && !picked, clash: Boolean(picked) });
     }
   }
   // A page without any section left goes as a whole, unless the user took it from a version that shows it like that.
@@ -88,7 +118,8 @@ export function decide(state, versions, given) {
     const from = byId.get(given.pages?.[page] ?? given.rest);
     return page && marks.length && marks.every((m) => decided.get(m) === null) && !(from && hasPage(from, page));
   });
-  return { decided, pagesOut, same, open, problems };
+  const instead = new Map([...decided].filter(([, id]) => id === null).map(([mark]) => [mark, bars.get(mark)?.others.find((m) => decided.get(m))]).filter(([, m]) => m));
+  return { decided, pagesOut, same, open, problems, instead };
 }
 
 // ---------- questions, in the exact shape the AskUserQuestion tool takes ----------
@@ -106,15 +137,15 @@ export function questionsFor(plan, versions, picks) {
   const alike = (ids) => (ids.length > 1 ? `Looks the same in ${ids.join(' and ')}` : name(ids[0]) || ids[0]);
   const ask = (o) => {
     const what = `${title(o.slot)} section${o.page ? ` on the ${o.page} page` : ''}`;
-    const num = (id) => label('', id, o.n);
+    const num = (g) => label('', g.ids[0], g.n ?? o.n);
     const skip = { label: 'Leave it out', description: `The new version has no ${what}` };
     if (o.canSkip && o.groups.length === 1) {
       const { ids } = o.groups[0];
-      return question(`The ${what} is only in ${ids.join(' and ')}. Should the new version have it?`, title(o.slot), [{ label: `Include ${num(ids[0])}`, description: `From ${ids[0]} ${name(ids[0])}`.trim() }, skip]);
+      return question(`The ${what} is only in ${ids.join(' and ')}. Should the new version have it?`, title(o.slot), [{ label: `Include ${num(o.groups[0])}`, description: `From ${ids[0]} ${name(ids[0])}`.trim() }, skip]);
     }
-    const options = o.groups.map(({ ids }) => ({ label: `${num(ids[0])} from ${ids[0]}`, description: alike(ids) }));
+    const options = o.groups.map((g) => ({ label: `${num(g)} from ${g.ids[0]}`, description: alike(g.ids) }));
     if (o.canSkip) options.push(skip);
-    return question(o.clash ? `You picked ${o.groups.map((g) => num(g.ids[0])).join(' and ')}. Both are the ${what}. Which one?` : `Which ${what} should it have?`, title(o.slot), options);
+    return question(o.clash ? `You picked ${o.groups.map(num).join(' and ')}. Both are the ${what}. Which one?` : `Which ${what} should it have?`, title(o.slot), options);
   };
   // Pages the user said nothing about get one question each, instead of one for every section on them.
   const touched = new Set(picks.map((p) => p.page));
@@ -134,7 +165,7 @@ export function questionsFor(plan, versions, picks) {
   };
   // Taking everything from one version leaves out what that version does not have. The user should see that first.
   const allFrom = (v, items, label) => {
-    const lost = [...new Set(items.filter((o) => !v.has.has(o.mark)).map((o) => (hasPage(v, o.page) ? `${title(o.slot)}${o.page ? ` on the ${o.page} page` : ''}` : `the ${o.page} page`)))];
+    const lost = [...new Set(items.filter((o) => !o.marks.some((m) => v.has.has(m))).map((o) => (hasPage(v, o.page) ? `${title(o.slot)}${o.page ? ` on the ${o.page} page` : ''}` : `the ${o.page} page`)))];
     return { label, description: cut(`${v.name || v.id}${lost.length ? `. Without: ${lost.join(', ')}` : ''}`, 160) };
   };
   const asked = single.map(ask);
@@ -152,22 +183,20 @@ export function questionsFor(plan, versions, picks) {
   return { first, asked, byPage: many ? everyPage : [], bySection: pages.map(partsOf).filter((parts) => parts.length > 1).flat().map(ask) };
 }
 
-// lost: version id -> what the user picked that only differs from this version in its style, such as ['2.2']. Following
-// that version would undo these picks, and the user has to know that before answering.
-export function styleQuestion(ids, versions, lost = new Map()) {
-  const name = (id) => versions.find((v) => v.id === id)?.name ?? '';
-  const follow = ids.slice(0, 3).map((id) => {
-    const gone = lost.get(id) ?? [];
-    const note = gone.length ? `. ${gone.join(' and ')} would lose most of what is new there, because only the styling is different from ${id}` : '';
-    return { label: id, description: `Everything is matched to ${id} ${name(id)}`.trim() + note };
-  });
-  const keep = { label: 'Keep each look', description: 'Every section stays exactly as it looks now, even if the styles differ' };
-  return question('These versions have different fonts, colors or spacing. Whose style should the whole page follow?', 'Style', lost.get(ids[0])?.length ? [keep, ...follow] : [...follow, keep]);
-}
-
 // Most used version first. Ties go to the lower number.
-export function byUse(decided) {
-  const count = new Map();
-  for (const id of decided.values()) if (id) count.set(id, (count.get(id) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1] || Number(a[0].slice(1)) - Number(b[0].slice(1))).map(([id]) => id);
+const number = (id) => Number(id.slice(1));
+const uses = (decided) => { const count = new Map(); for (const id of decided.values()) if (id) count.set(id, (count.get(id) ?? 0) + 1); return count; };
+export const byUse = (decided) => [...uses(decided)].sort((a, b) => b[1] - a[1] || number(a[0]) - number(b[0])).map(([id]) => id);
+
+// The version a mix starts from. It gets the look that most of its sections have, or the original one if there is a tie, and
+// of the versions with that look it is the one with the most sections. A section that is the same in every version counts for
+// the original. looks: version id -> the version where its look began
+export function baseOf({ decided, same }, looks) {
+  const picked = uses(decided);
+  const all = new Map(picked);
+  if (same.length || !all.size) all.set('v1', (all.get('v1') ?? 0) + same.length);
+  const byLook = new Map();
+  for (const [id, n] of all) byLook.set(looks.get(id), (byLook.get(looks.get(id)) ?? 0) + n);
+  const [[main]] = [...byLook].sort((a, b) => b[1] - a[1] || number(a[0]) - number(b[0]));
+  return [...all].filter(([id]) => looks.get(id) === main).sort((a, b) => b[1] - a[1] || (picked.get(b[0]) ?? 0) - (picked.get(a[0]) ?? 0) || number(a[0]) - number(b[0]))[0][0];
 }

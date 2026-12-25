@@ -52,6 +52,8 @@ button:hover { background: var(--raise); }
 [role="tab"] span, .name-tag span { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 [role="tab"][aria-selected="true"] { background: #fff; color: #17171a; }
 [role="tab"][aria-selected="true"] span { color: #55555d; }
+/* A version with colors and fonts of its own */
+.own-look { flex: none; width: 11px; height: 11px; border-radius: 50%; background: linear-gradient(90deg, var(--pick) 50%, #62b6ff 50%); }
 [role="tab"][data-status="starting"] b::after { content: "…"; }
 [role="tab"][data-status="failed"] b::after { content: " !"; color: #ff8f8f; }
 #tools { display: flex; align-items: center; gap: 4px; }
@@ -76,7 +78,7 @@ button:hover { background: var(--raise); }
 #grid td button[aria-pressed="true"], #copy:not(:disabled) { background: var(--pick); color: var(--on-pick); font-weight: 650; }
 #grid td.none { text-align: center; color: #75757e; }
 #others button { height: 26px; padding: 0 8px; margin: 2px 4px 2px 0; background: var(--raise); font-size: 13px; }
-#open { margin-bottom: 10px; }
+#open, #look { margin-bottom: 10px; }
 #sentence { margin-bottom: 12px; padding: 9px 11px; border-radius: 7px; background: var(--raise); user-select: all; overflow-wrap: anywhere; }
 .row { display: flex; gap: 8px; }
 #copy { flex: 1; background: var(--raise); }

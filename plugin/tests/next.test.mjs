@@ -6,9 +6,11 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { check } from '../scripts/lib/combine.mjs';
 import { looksOnPage } from '../scripts/lib/compare.mjs';
-import { compareNeeds, needsOf } from '../scripts/lib/imports.mjs';
+import { foreign, onlyColorsDiffer, paletteOf } from '../scripts/lib/look.mjs';
+import { compareNeeds, copyName, needsOf } from '../scripts/lib/imports.mjs';
 import { findMarks, sectionsOf } from '../scripts/lib/marks.mjs';
-import { notShown, numberSections, settle, sinceLastChange } from '../scripts/lib/scan.mjs';
+import { review } from '../scripts/lib/review.mjs';
+import { addLooks, notShown, numberSections, settle, sinceLastChange } from '../scripts/lib/scan.mjs';
 import { listPages } from '../scripts/lib/site.mjs';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'best-version-next-')));
@@ -78,6 +80,8 @@ test('everything a section needs is found through its imports', () => {
   assert.deepEqual(plan.missing, ['src/lib/cn.ts']);
   assert.deepEqual(plan.differs.sort(), ['public/lamp.svg', 'src/ui/button.tsx']);
   assert.deepEqual(plan.packages, ['framer-motion']);
+  // A copy under another name has to stay what it is for Next.js.
+  assert.deepEqual(['src/ui/button.tsx', 'src/parts/hero.module.css', 'public/lamp.svg'].map((f) => copyName(f, 'v2')), ['src/ui/button-v2.tsx', 'src/parts/hero-v2.module.css', 'public/lamp-v2.svg']);
 });
 
 // A version as the scanner returns it, without a dev server.
@@ -99,6 +103,30 @@ test('a mark that does not reach the finished page is reported', () => {
   assert.match(problems[0], /^visit is in app\/page\.tsx:1, but not on the finished page/);
   v2.pages[0].html = ''; // could not be opened: nothing to say about its marks
   assert.deepEqual(notShown(v2), []);
+});
+
+test('a page that cannot be opened is never called fine', () => {
+  const files = ['app/page.tsx', 'app/about/page.tsx'];
+  const dir = folder('shut', Object.fromEntries(files.map((f) => [f, 'x'])));
+  const shown = '<body><section data-bv="hero">Hi</section></body>';
+  const found = (now, before) => {
+    const [v2, v1] = [[...now, 'v2'], [...before, 'v1']].map(([home, about, id]) => {
+      const v = version(id, dir, files, home.startsWith('<') ? home : '');
+      v.pages.push({ page: 'about', path: '/about', file: files[1], html: about.startsWith('<') ? about : '', marks: [], unmarked: [] });
+      for (const [i, x] of [home, about].entries()) if (!x.startsWith('<')) v.pages[i].problem = x;
+      return v;
+    });
+    const state = { type: 'next', sections: {}, versions: [{ id: 'v1', from: null }, { id: 'v2', from: 'v1' }] };
+    return [check, review].map((ask) => ask(state, v2, [v1], state.versions[1], (m) => m).join('\n'));
+  };
+  const down = 'answers with error 500';
+  const [all, more] = found([down, down], [down, down]); // the site itself does not run here
+  assert.match(all, /^No page could be opened, so nothing was checked: the home page answers with error 500, the about page/);
+  assert.equal(more, '');
+  assert.match(found([down, shown], [shown, shown])[0], /^The home page answers with error 500\.$/);
+  const [fine, notes] = found([shown, down], [shown, down]);
+  assert.equal(fine, '');
+  assert.match(notes, /^Not checked, because it could not be opened: the about page answers with error 500\. If you changed something there, look at it yourself\./);
 });
 
 test('addresses that Next.js makes itself are not broken links', () => {
@@ -127,4 +155,32 @@ test('names from CSS modules do not make two versions look different', () => {
     assert.equal(look(one, '.stats{padding:60px}'), look(two, '.stats{padding:60px}'));
     assert.notEqual(look(one, '.stats{padding:60px}'), look(one, '.stats{padding:90px}'));
   }
+});
+
+test('colors are told from the layout in CSS modules and with Tailwind', () => {
+  let n = 0;
+  const made = (hero, files) => {
+    const dir = folder(`paint-${n += 1}`, files);
+    return addLooks({ type: 'next' }, {
+      id: `v${n}`, dir, files: Object.keys(files), has: new Set(['hero']), places: new Map(),
+      pages: [{ page: '', path: '/', file: 'app/page.tsx', html: `<body>${hero}</body>`, marks: ['hero'], unmarked: [] }],
+    });
+  };
+  const strange = (from, target) => foreign(from, 'hero', paletteOf(target, [[target, 'hero']]), target);
+
+  const inModule = (hash, css) => made(`<section data-bv="hero" class="hero-module__${hash}__box">Hi</section>`, { 'parts/hero.module.css': css });
+  const m1 = inModule('a1B2cQ', '.box { padding: 9px; color: #7aa2ff; }');
+  const m2 = inModule('x9Y8zW', '.box { padding: 9px; color: #ff2d2d; }');
+  const m3 = inModule('k3L4mN', '.box { padding: 9px; color: #ff2d2d; border-radius: 99px; }');
+  assert.ok(onlyColorsDiffer(m2, m1, 'hero'));
+  assert.ok(!onlyColorsDiffer(m3, m1, 'hero'));
+  assert.deepEqual(strange(m3, m1), ['#ff2d2d']);
+
+  const config = "export default { theme: { extend: { colors: { brand: '#c2410c' } } } }";
+  const tailwind = (more) => made(`<section data-bv="hero" class="p-4 bg-slate-900 text-white ${more}">Hi</section>`, { 'tailwind.config.ts': config });
+  const t1 = tailwind('');
+  assert.deepEqual(strange(tailwind('ring-red-500'), t1), ['red-*']);
+  assert.deepEqual(strange(tailwind('ring-slate-300 rounded-full border-brand'), t1), []); // another shade, and a color of the site
+  assert.ok(onlyColorsDiffer(made('<section data-bv="hero" class="p-4 bg-red-900 text-white">Hi</section>', { 'tailwind.config.ts': config }), t1, 'hero'));
+  assert.ok(!onlyColorsDiffer(made('<section data-bv="hero" class="p-8 bg-red-900 text-white">Hi</section>', { 'tailwind.config.ts': config }), t1, 'hero'));
 });

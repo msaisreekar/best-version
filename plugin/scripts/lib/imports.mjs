@@ -55,6 +55,10 @@ export function needsOf(dir, place, holdsMore) {
   return { files: [...files], packages: [...packages] };
 }
 
+// What the copy of a file from another version is called. Next.js only treats *.module.css as the styles of one component,
+// so that ending has to stay: hero-v2.module.css.
+export const copyName = (file, id) => file.replace(/((?:\.module)?\.\w+)$/, `-${id}$1`);
+
 // The same list, sorted by what has to happen with each file in the other version.
 export function compareNeeds(needs, from, to) {
   const same = (f) => { try { return fs.readFileSync(path.join(from, f)).equals(fs.readFileSync(path.join(to, f))); } catch { return false; } };

@@ -1,6 +1,6 @@
 ---
 name: open
-description: Opens the live page with the version tabs, where the user flips between website versions or sees them all side by side. Use when the user wants to see, compare, flip between or list versions, or when the version page does not load. Also renames, deletes or unlocks a version, and turns the offer to make versions on or off for a project.
+description: Opens the live page with the version tabs, where the user flips between website versions or sees them all side by side. Use when the user wants to see, compare, flip between or list versions, or when the version page does not load. Also renames, deletes or unlocks a version, marks one as a completely different look, and turns the offer to make versions on or off for a project.
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/bv.mjs" *)
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/bv.mjs *)
@@ -23,6 +23,7 @@ Run `bv open`, or `bv open v2` for one version, or `bv open --mix` to show the s
 | a better name | `bv rename v2 "Calm blue"` |
 | a version gone | `bv delete v3`, after they confirm |
 | to work on another version | `bv use v1` |
+| other colors or fonts for a whole version after it was made | `bv look v2 new`, then change them on every page (`bv look v2 same`: those of the site again) |
 | the same fix in every version | `bv use all`, make the edit in each version's folder, then `bv use v2` again |
 | the page stopped | `bv stop` |
 | no more offers to make versions here | `bv ask off` (and `bv ask on`) |

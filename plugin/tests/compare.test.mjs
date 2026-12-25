@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { looksOnPage, namesOnPage, sameLook, sameStyle, styleTokens } from '../scripts/lib/compare.mjs';
-import { styleQuestion } from '../scripts/lib/plan.mjs';
-import { onlyStyleDiffers, stylesClash } from '../scripts/lib/scan.mjs';
+import { looksOnPage, namesOnPage, sameLook } from '../scripts/lib/compare.mjs';
+import { foreign, lookChanges, lookOf, onlyColorsDiffer, paletteOf } from '../scripts/lib/look.mjs';
+import { addLooks } from '../scripts/lib/scan.mjs';
 
 const html = (hero = '<h1>Hi</h1>') => `<html><body class="site"><section data-bv="hero" class="hero"><div class="box">${hero}</div></section><section data-bv="team" class="team"><div class="box">Us</div></section></body></html>`;
 const css = 'body { font-family: Georgia; } .hero { padding: 1px; } .hero .box { width: 2px; } .team { padding: 3px; } .box { margin: 4px; }';
@@ -35,45 +35,64 @@ test('variables count only where they are used', () => {
   assert.deepEqual(changed('blue', 'navy', base), ['team']);
 });
 
-const site = (id, style, page = html()) => {
-  const l = looks(style, page);
-  const map = (key) => new Map([...l].map(([m, x]) => [m, x[key]]));
-  const onHome = (key) => new Map([...l].map(([m, x]) => [m, { on: { '': x[key] } }]));
-  return { id, dir: '/none', files: [], has: new Set(l.keys()), pages: [{ page: '', file: 'index.html', html: page.replace('<body', `<style>${style}</style><body`), marks: [...l.keys()] }],
-    looks: onHome('look'), shapes: onHome('shape'), tokens: map('tokens'), names: map('names'), allTokens: styleTokens(`${page}\n${style}`) };
-};
-const clash = (versions, picks, base = 'v1') => stylesClash(
-  { type: 'static', versions: versions.map((v) => ({ id: v.id, from: v.id === 'v1' ? null : 'v1' })) },
-  new Map(versions.map((v) => [v.id, v])), new Map(Object.entries(picks)), base,
-);
-
-test('the style question is only asked when versions really have different styles', () => {
-  const v1 = site('v1', css);
-  const picks = { hero: 'v2', team: 'v1' };
-  const bold = site('v2', `${css} .hero { background: #123456; color: #fedcba; }`); // only the hero was made bolder
-  assert.equal(clash([v1, bold], picks), false);
-  assert.equal(clash([v1, site('v2', css.replace('Georgia', 'Arial'))], picks), true);
-  assert.equal(clash([v1, site('v2', css.replace('margin: 4px', 'margin: 9px'))], picks), true); // something both sections use
-  const team = site('v3', `${css} .team { background: #abcdef; }`); // each version changed just the section that is taken from it
-  assert.equal(clash([v1, bold, team], { hero: 'v2', team: 'v3' }, 'v3'), false);
-  assert.equal(clash([v1, bold, team], { hero: 'v2', team: 'v3' }, 'v2'), false);
-  // The same colors through utility classes, on every section: nothing in the stylesheet gives it away.
-  const page = (color) => html().replace('class="hero"', `class="hero bg-${color}-900"`).replace('class="team"', `class="team bg-${color}-50"`);
-  assert.equal(clash([site('v1', css, page('stone')), site('v2', css, page('lime'))], picks), true);
+test('a rule for an element only counts where that element is', () => {
+  assert.deepEqual(changed('h1 { color: red; }', '', `${css} h1 { color: red; }`), ['hero']);
+  assert.deepEqual(changed('div { color: red; }', '', `${css} div { color: red; }`), ['hero', 'team']);
+  assert.deepEqual(changed('* { color: red; }', '', `${css} * { color: red; }`), ['hero', 'team']);
 });
 
-test('a pick that only differs in its style is named in the style question', () => {
+const site = (id, style, page = html()) => addLooks({ type: 'static' }, {
+  id, dir: '/none', files: [], has: new Set(['hero', 'team']), pages: [{ page: '', file: 'index.html', html: page.replace('<body', `<style>${style}</style><body`), marks: ['hero', 'team'] }],
+});
+const more = (extra) => `${css} ${extra}`;
+
+test('it is known whether only the colors and fonts of a section are different', () => {
   const v1 = site('v1', css);
-  const v2 = site('v2', `${css} .hero { background: #123456; }`);
-  assert.equal(onlyStyleDiffers(v2, v1, 'hero'), true);
-  assert.equal(onlyStyleDiffers(v2, v1, 'team'), false);
-  assert.equal(onlyStyleDiffers(site('v3', css, html('<h2>New</h2>')), v1, 'hero'), false);
-  const versions = [{ id: 'v1', name: 'Original' }, { id: 'v2', name: '' }];
-  const plain = styleQuestion(['v1', 'v2'], versions);
-  assert.deepEqual(plain.options.map((o) => o.label), ['v1', 'v2', 'Keep each look']);
-  const warned = styleQuestion(['v1', 'v2'], versions, new Map([['v1', ['2.2']], ['v2', []]]));
-  assert.deepEqual(warned.options.map((o) => o.label), ['Keep each look', 'v1', 'v2']);
-  assert.match(warned.options[1].description, /2\.2 would lose most of what is new/);
+  const only = (style, mark = 'hero', page = html()) => onlyColorsDiffer(site('v2', style, page), v1, mark);
+  assert.ok(only(more('.hero { background: #123456; color: white; border-color: red; }')));
+  assert.ok(only(css.replace('Georgia', 'Arial')));
+  assert.ok(only(css, 'hero', html().replace('class="hero"', 'class="hero bg-lime-400"')));
+  assert.ok(!only(more('.hero { background: #123456; }'), 'team')); // nothing is different there
+  assert.ok(!only(more('.hero { background: #123456; border-radius: 9px; }')));
+  assert.ok(!only(css.replace('padding: 1px', 'padding: 9px')));
+  assert.ok(!only(css, 'hero', html('<h2>New</h2>')));
+});
+
+test('the look of a version is what its sections share', () => {
+  const base = ':root { --ink: #222222; --one: #333333; } body { color: var(--ink); font-family: Georgia; } .hero { padding: 1px; color: var(--ink); } .team { color: var(--ink); background: var(--one); } h2 { color: #444444; }';
+  const v1 = site('v1', base);
+  const change = (style, entry = {}) => {
+    const v2 = site('v2', style);
+    const state = { type: 'static', versions: [{ id: 'v1', from: null }, { id: 'v2', from: 'v1', ...entry }] };
+    return [lookOf(state, new Map([['v1', v1], ['v2', v2]]), 'v2'), ...lookChanges(state, v1, v2)];
+  };
+  assert.deepEqual(change(base), ['v1']);
+  assert.deepEqual(change(`${base} .hero { background: #ff0000; }`), ['v1']); // one section
+  assert.deepEqual(change(base.replace('#333333', '#ff0000')), ['v1']); // a variable of one section
+  assert.deepEqual(change(`${base} :root { --new: #ff0000; }`), ['v1']); // nothing the site had is different
+  assert.deepEqual(change(`${base} @media (prefers-color-scheme: dark) { :root { --ink: #eeeeee; } }`), ['v1']);
+  assert.deepEqual(change(base.replace('padding: 1px', 'padding: 9px')), ['v1']);
+  assert.deepEqual(change(base.replace('#222222', '#ff0000')), ['v2', '--ink is #ff0000, not #222222']);
+  assert.deepEqual(change(`${base} :root { --ink: #ff0000; }`), ['v2', '--ink is #ff0000, not #222222']); // the last one counts
+  assert.deepEqual(change(base.replace('Georgia', 'Arial')), ['v2', 'the font is Arial, not Georgia']);
+  assert.deepEqual(change(base.replace('#444444', '#ff0000')), ['v2', 'the color of h2 is #ff0000, not #444444']);
+  assert.deepEqual(change(`${base} .site { background: #fff200; color: #111111; }`), ['v2', 'the text color is #111111, not #222222']);
+  assert.deepEqual(change(base, { look: 'new' }), ['v2']); // the user asked for it
+});
+
+test('colors that do not belong are found', () => {
+  const base = ':root { --bg: #0f1226; --accent: #7aa2ff; } .hero { background: var(--bg); } .team { color: var(--accent); }';
+  const v1 = site('v1', base);
+  const palette = paletteOf(v1, [[v1, 'hero'], [v1, 'team']]);
+  const strange = (style, moved) => foreign(site('v2', style), 'hero', palette, moved ? v1 : null);
+  assert.deepEqual(strange(base), []);
+  assert.deepEqual(strange(`${base} .hero { color: rgb(122 162 255 / .4); border-color: #0F1226; }`), []); // the same colors, written differently
+  assert.deepEqual(strange(`${base} .hero { color: #ff2d2d; font-family: Fraunces, serif; }`), ['#ff2d2d', 'font Fraunces']);
+  assert.deepEqual(strange(`${base} .hero { box-shadow: 0 2px 9px rgba(0, 0, 0, .3); }`), []); // a soft gray shadow is no color
+  const flame = base.replace('#0f1226', '#fff8ea');
+  assert.deepEqual(strange(flame), ['#fff8ea']);
+  assert.deepEqual(strange(flame, true), []); // moved to v1, the variable has the value of v1 there
+  assert.deepEqual(strange(`${flame} :root { --flame: #ff2d2d; } .hero { color: var(--flame); }`, true), ['#ff2d2d']); // v1 does not have this one
 });
 
 test('a shared section is compared on the pages that both versions have', () => {
@@ -88,7 +107,6 @@ test('a shared section is compared on the pages that both versions have', () => 
 });
 
 test('small differences in how a stylesheet is written do not matter', () => {
-  const page = (style) => ({ html: html(), css: style, modules: [], links: [], scripts: [], extra: '' });
-  assert.equal(sameStyle(page('body{color:red}'), page('/* x */ body {\n  color : red;\n}')), true);
-  assert.equal(sameStyle(page('body{color:red}'), page('body{color:blue}')), false);
+  assert.deepEqual(changed('.hero { padding: 1px; }', '/* x */ .hero {\n  padding : 1px\n}'), []);
+  assert.deepEqual(changed('.hero { padding: 1px; }', '.hero{padding:2px}'), ['hero']);
 });

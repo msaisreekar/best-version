@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { relocate } from '../scripts/lib/links.mjs';
-import { autoMark, elementAt, findMarks, markLines, rangeOf, sectionTexts, strip, unmarkedBlocks } from '../scripts/lib/marks.mjs';
+import { autoMark, barsOn, elementAt, findMarks, keepBars, markLines, rangeOf, sectionTexts, strip, unmarkedBlocks } from '../scripts/lib/marks.mjs';
 
 const marksOf = (html, ...rest) => findMarks(autoMark(html, ...rest)).map((m) => m.mark);
 const page = (body) => `<!DOCTYPE html>\n<html>\n<head><title>x</title></head>\n<body>\n${body}\n</body>\n</html>\n`;
@@ -106,4 +106,29 @@ test('links lead to the same place when a section moves to a page in another fol
   assert.equal(relocate(at('../'), 'shop/list.html', 'shop/old/list.html'), at('../../'));
   assert.equal(relocate('<a href="./">Home</a>', 'index.html', 'shop/list.html'), '<a href="../">Home</a>');
   assert.equal(relocate(at(''), 'a/b.html', 'a/c.html'), at(''));
+});
+
+test('the header and the footer are known, whatever they are built from', () => {
+  const bars = (body) => Object.fromEntries([...barsOn(autoMark(Buffer.from(page(body)).toString('latin1'), ''))].map(([mark, role]) => [role, mark]));
+  const middle = '<section class="hero"><h1>Hi</h1></section><section class="faq"><h2>Questions</h2></section>';
+  assert.deepEqual(bars(`<header>A</header>${middle}<footer>B</footer>`), { header: 'header', footer: 'footer' });
+  assert.deepEqual(bars(`<nav class="pill">A</nav>${middle}<div class="site-footer">B</div>`), { header: 'nav', footer: 'footer' });
+  assert.deepEqual(bars(`<div class="site-header"><div class="logo">Lamps</div><nav>A</nav></div>${middle}<div class="site-footer"><div class="links">B</div><div class="legal">C</div></div>`), { header: 'header', footer: 'footer' });
+  assert.deepEqual(bars(`<div id="main-nav" class="px-4 py-2">A</div>${middle}<div class="footer bg-gray-900 py-8">B</div>`), { header: 'nav', footer: 'footer' });
+  assert.deepEqual(bars(`<div class="floating"><nav>A</nav></div>${middle}<div class="closing"><p>© 2026 Lamps</p></div>`), { header: 'floating', footer: 'closing' });
+  assert.deepEqual(bars(`<div class="offer">Free shipping</div><header>A</header><nav class="tabs">B</nav>${middle}<footer>C</footer>`), { header: 'header', footer: 'footer' });
+  assert.deepEqual(bars(`<header>A</header>${middle}<footer>B</footer><div class="cookie-note">C</div>`), { header: 'header', footer: 'footer' });
+  assert.deepEqual(marksOf(page('<div class="site-header">A</div><div class="page-header"><h1>About us</h1></div><div class="site-footer">B</div>'), 'about', new Map([['header', ''], ['footer', '']])), ['header', 'about/hero', 'footer']); // shared by all pages
+  // A page can be without them, and a hero that is a <header> with a headline is not the bar at the top.
+  assert.deepEqual(bars(middle), {});
+  assert.deepEqual(bars('<header class="hero"><h1>Hi</h1></header><section class="faq"><h2>Questions</h2></section>'), {});
+});
+
+test('a header that was built anew takes the place of the old one', () => {
+  const v1 = autoMark(page('<header>A</header><section class="hero"><h1>Hi</h1></section><footer>B</footer>'), '');
+  const now = (html) => marksIn(keepBars(html, autoMark(html, ''), v1));
+  const marksIn = (html) => findMarks(html).map((m) => m.mark);
+  assert.deepEqual(now(page('<nav class="pill">A</nav><section data-bv="hero"><h1>Hi</h1></section><div class="big-foot">© Lamps</div>')), ['header', 'hero', 'footer']);
+  assert.deepEqual(now(page('<nav class="pill">A</nav><header data-bv="header">A</header><section data-bv="hero"><h1>Hi</h1></section><footer data-bv="footer">B</footer>')), ['nav', 'header', 'hero', 'footer']); // the old one is still there
+  assert.deepEqual(now(page('<nav data-bv="pill" class="pill">A</nav><section data-bv="hero"><h1>Hi</h1></section><footer data-bv="footer">B</footer>')), ['pill', 'hero', 'footer']); // a mark that somebody wrote stays
 });

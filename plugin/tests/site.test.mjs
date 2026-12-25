@@ -109,10 +109,10 @@ test('sections of three versions become one page, and only complete plans are ca
   assert.equal(asked.code, 1);
   assert.match(asked.out, /Nothing was mixed yet/);
   assert.match(asked.out, /FAQ section is only in v3|Faq section is only in v3/);
-  assert.match(asked.out, /Whose style should the whole page follow/);
   assert.ok(!fs.existsSync(at('.best-version/v4')));
 
-  const out = ok('mix', '--picks', '1.1, 2.2, 1.3, 1.4, 3.5', '--page', 'about=v3', '--page', 'blog/one=v1', '--style', 'v1', '--name', 'Best');
+  const out = ok('mix', '--picks', '1.1, 2.2, 1.3, 1.4, 3.5', '--page', 'about=v3', '--page', 'blog/one=v1', '--name', 'Best');
+  assert.match(out, /Look: everything gets the colors and fonts of v1, because most sections have them\./);
   assert.match(out, /Files copied along: img\/a-v2\.svg/);
   assert.match(out, /styled in v2 but not here yet: \.huge/);
   const mixed = read('.best-version/v4/index.html');
@@ -122,22 +122,27 @@ test('sections of three versions become one page, and only complete plans are ca
   assert.match(read('.best-version/v1/index.html'), /Hello/);
 
   assert.match(run('check', 'v4').out, /Hero: these have styles in v2 but none here: \.huge/);
-  assert.doesNotMatch(run('check', 'v4').out, /still looks/); // the user chose the style of v1
+  assert.doesNotMatch(run('check', 'v4').out, /still looks/); // the headline is new, so it does not look like v1
   write('.best-version/v4/css/style.css', `${read('.best-version/v4/css/style.css')}.huge { font-size: 6rem; }\n`);
-  assert.match(ok('check', 'v4'), /no problems/);
+  const checked = ok('check', 'v4');
+  assert.match(checked, /nothing is missing or broken\. 2 things to look at before the user sees it:/);
+  assert.match(checked, /Hero had this in v2 and does not have it here: \.huge \{ font-size:9rem \}/);
+  assert.match(checked, /New pictures: img\/a-v2\.svg\. Look whether they go with the page/);
+  assert.match(checked, /at desktop width and at phone width/);
+  assert.doesNotMatch(ok('check', 'v4'), /Hero had this in v2/); // the mix is complete, and from now on it may change
 });
 
-test('a section that only differs in its style is brought along, and nothing needless is asked', () => {
+test('a section that only differs in its styles is brought along, and nothing needless is asked', () => {
   ok('new', '--from', 'v1', '--name', 'Tall');
   swap('.best-version/v5/css/style.css', 'padding: 40px', 'padding: 400px');
   assert.match(ok('pick', '1.1, 5.2, 1.3, 1.4, 1.5'), /FAQ|Faq|no Faq/i);
-  const asked = ok('pick', '1.1, 5.2, 1.3, 1.4');
-  assert.doesNotMatch(asked, /Whose style/);
   ok('mix', '--picks', '1.1, 5.2, 1.3, 1.4', '--leave-out', '3.5', '--page', 'about=v1', '--page', 'blog/one=v1');
   assert.match(run('check', 'v6').out, /Hero still looks as it does in v1, not as in v5/);
   swap('.best-version/v6/css/style.css', 'padding: 40px', 'padding: 400px');
   assert.match(ok('check', 'v6'), /no problems/);
-  assert.match(ok('pick', '1.1, 5.2, 1.3, 1.4'), /these versions go together/);
+  const asked = ok('pick', '1.1, 5.2, 1.3, 1.4', '--leave-out', '3.5', '--page', 'about=v1', '--page', 'blog/one=v1');
+  assert.match(asked, /Look: everything gets the colors and fonts of v1/);
+  assert.doesNotMatch(asked, /gives up|Tell the user/); // it is another layout, in the same colors
   write('.best-version/picks.json', '{"hero":"v5","header":"v1"}'); // as the version page saves them
   assert.match(ok('status'), /Picked in the switcher: 5\.2, 1\.1/);
   ok('delete', 'v6');
@@ -182,7 +187,7 @@ test('a page that only one version has can be taken along or left out', () => {
   assert.match(ok('mix', '--picks', '2.1, 2.2, 2.3', '--page', 'pricing=none'), /Page left out: pricing\.html is deleted in v3/);
   assert.ok(!fs.existsSync(at('.best-version/v3/pricing.html')) && fs.existsSync(at('.best-version/v2/pricing.html')));
   const left = run('check', 'v3').out;
-  assert.match(left, /1 to look at\s+Broken link: index\.html -> pricing\.html/);
+  assert.match(left, /1 to fix\s+Broken link: index\.html -> pricing\.html/);
 
   assert.match(ok('mix', '--picks', '1.1, 1.2, 1.3, 1.4', '--page', 'pricing=v2'), /Pages added: pricing\.html/);
   assert.match(read('.best-version/v4/pricing.html'), /FAQ/);
