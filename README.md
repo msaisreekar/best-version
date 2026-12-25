@@ -1,4 +1,8 @@
-<img src="media/banner.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. Beside the name, a website in the shape of an ice pop, made of sections with the numbers 1.2, 2.3, 3.4 and 3.5.">
+<a href="media/best-version.mp4?raw=true"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/banner.webp"><img src="media/film-preview.webp" alt="Best version. Compare, mix and choose website versions in Claude Code and Codex. A few silent seconds of the film: someone asks for a bolder website, the page flips between three versions, the sections 1.2, 2.3 and 3.4 are picked, and the finished site turns into an ice pop."></picture></a>
+
+<p align="center">
+  <a href="media/best-version.mp4?raw=true"><b>Full film with sound</b></a> · 44&nbsp;seconds · 7&nbsp;MB
+</p>
 
 <h1 align="center">Try a new design without losing the old one</h1>
 
@@ -13,12 +17,6 @@
   <a href="docs/GUIDE.md">Guide</a> &nbsp;|&nbsp;
   <a href="#contribute">Contribute</a> &nbsp;|&nbsp;
   <a href="#sponsor-this-project">Sponsor</a>
-</p>
-
-<a href="media/best-version.mp4?raw=true"><img src="media/film-preview.webp" alt="Silent preview of the film: someone asks for a bolder website, Claude asks whether to make it a new version, the page flips between three versions, sections are picked by number, and the finished mix becomes the website."></a>
-
-<p align="center">
-  The whole idea in 44 seconds. This preview is silent, so <a href="media/best-version.mp4?raw=true">download the film</a> (7 MB) to hear it too.
 </p>
 
 <p align="center">
